@@ -124,6 +124,17 @@
     </article>
   </div>
   <p class="note">Portfolio project. Hardware and streaming features are in concept.</p>
+  <details id="oromo-video-prompt">
+    <summary>Afaan Oromoo video prompt</summary>
+    <div id="c1-prompt-text">
+      <p>Create a 10-second vertical 9:16 video from the CodeAque Cinema C1 image. Keep the woman’s face, colorful braids, pink jersey, and camera design consistent with the reference.</p>
+      <p>Start with her smiling and lifting the Cinema C1. Slowly push in as she adjusts the gimbal and hearts float up on the TikTok LIVE preview. Finish with a close-up of the lens and gold trim. Show the text “CodeAque Cinema C1” and “TikTok LIVE — Karoorfame.”</p>
+      <p>Use warm gold and pink studio lighting, smooth camera movement, and a soft instrumental beat. Add an Afaan Oromoo voiceover and matching subtitles:</p>
+      <p lang="om">“Kun CodeAque Cinema C1 dha. Kaameraa xiqqaa viidiyoo 4K waraabuuf qophaa’e. Tamsaasni kallattii TikTok irratti karoorfameera.”</p>
+    </div>
+    <button type="button" id="copy-c1-prompt" hidden>Copy prompt</button>
+    <span id="c1-prompt-status" role="status"></span>
+  </details>
 </section>
 </main>
 
@@ -182,6 +193,20 @@
     egg.addEventListener("click", function (e) { if (e.target === egg) closeEgg(); });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !egg.hidden) closeEgg();
+    });
+  }
+  var copyPrompt = document.getElementById("copy-c1-prompt");
+  if (copyPrompt && navigator.clipboard) {
+    var prompt = document.getElementById("c1-prompt-text");
+    var status = document.getElementById("c1-prompt-status");
+    copyPrompt.hidden = false;
+    copyPrompt.addEventListener("click", async function () {
+      try {
+        await navigator.clipboard.writeText(prompt.innerText.trim());
+        status.textContent = "Prompt copied.";
+      } catch {
+        status.textContent = "Select the prompt text to copy it.";
+      }
     });
   }
   document.querySelectorAll("img").forEach(function (img) {
