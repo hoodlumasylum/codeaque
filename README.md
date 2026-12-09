@@ -31,6 +31,23 @@ Pick a game from a wall of big covers, press **A** (or **Enter**), and it starts
 
 (The screenshots use made-up demo games. With no games yet you get a friendly empty screen: `docs/screenshot-empty.png`.)
 
+## What's new in 0.10.87
+
+**The F-Zone on the Android launcher**: a calm, grown-up section laid out like Kids mode, made for Frances's KinHank K56. It has no screen-time limits and no PIN.
+
+- **Three big tiles: GTA Story Mode, GTA Online and Cairo.** Each one opens Moonlight (`com.limelight`) through its shortcut trampoline with the PC name (default `DESKTOP-HHDDPSC`) and the Sunshine app name, so the stream goes straight into that app without Moonlight's menus.
+- **Get Games.** A **Get Aptoide** button downloads the official Aptoide APK (the `aptoide-web` store that aptoide.com serves), checks its MD5 and installs it. It tries a silent install with the K56's own `su` first. If that doesn't work, Android shows its one install prompt. Progress is shown on the button, and once Aptoide is installed the button opens it. The **Tomb Raider**, **GTA** and **Assassin's Creed** buttons open an Aptoide *search* for that name, so she picks from the results herself. There are no direct links to APKs, and paid games are bought normally.
+- **My Games.** Lists only the games she installs herself (apps marked as games). There are no preset games (no Roblox), and there's a search box.
+- **Start in The F-Zone** (Settings, or the F-Zone menu). CodeAque and Home open The F-Zone. To get back, Code holds the small gear at the top right (or long-presses Select) and picks **Open full CodeAque**, which lasts until CodeAque restarts. The same menu turns the start mode off, changes the PC name, or opens Moonlight for pairing.
+
+The F-Zone tile is on Featured, on its own row on the default adult home, and in Settings. It never appears in Kids mode.
+
+**PC side** (`tools/fzone-rig/`): `Set up F-Zone streaming.bat` asks Windows for admin once. It then installs the official Sunshine (LizardByte v2026.914.233613 MSI, SHA-256 checked) and adds three Sunshine apps, keeping any apps that are already there. **GTA Story Mode** starts plain GTA V Enhanced, with no FiveM and any ScriptHook files moved to the existing `_gta_mod_backup`. **GTA Online** starts the same game with `-StraightIntoFreemode`. **Cairo** starts the Hoodlum Asylum server if it isn't already up, then `Auto-JoinGame.ps1` starts FiveM for GTAV Enhanced. The script also sets the Sunshine PC name to `DESKTOP-HHDDPSC`. After that, Moonlight needs pairing once (see `PAIRING.txt`).
+
+**Shared rig:** the stream is the rig's own screen. If Code is using the rig, Frances's stream shows his screen, and only one GTA can run at a time. Starting a GTA tile closes FiveM. The plan is for the rig to become her dedicated stream PC once Code's laptop arrives.
+
+The Android APK in this release is 0.10.87 (versionCode 185).
+
 ## What's new in 0.10.86
 
 **A Nova Class tile on the Android launcher.** The tile uses Nova's own gold face art (no third-party logos). If the Nova Class app is installed (package `com.codeaque.nova`), the tile opens it. If it is not, it opens the latest [Nova.apk](https://github.com/hoodlumasylum/nova/releases/latest/download/Nova.apk) from the Nova GitHub releases page (`releases/latest`, not a fixed tag).

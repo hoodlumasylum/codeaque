@@ -68,6 +68,9 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         UpdateOfferStore.apply(prefs, myVersion());       // 0.10.59: keep Install visible across restarts
         NovaOverlayService.retire(this);             // 0.10.58: stop any leftover over-apps bubble
         ensurePin();                                  // 0.10.23: default parent PIN 1234 (hashed)
+        if (prefs.getBoolean(FZone.PREF_BOOT, false)) {   // 0.10.87: The F-Zone is the start mode (adult, no Kids/PIN)
+            if (prefs.getBoolean("kidsMode", false)) prefs.edit().putBoolean("kidsMode", false).apply();
+        } else
         applyAlwaysKids();                            // 0.10.37: default on — cold start / Home after reboot opens in Kids mode
         edgeToEdge();
         view = new HomeView(this, this);
@@ -172,6 +175,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
 
     @Override protected void onResume() {
         super.onResume();
+        if (FZone.shouldRedirect(prefs.getBoolean(FZone.PREF_BOOT, false), FZoneActivity.away)) { openFZone(); return; }   // 0.10.87
         pausePlayClock();            // 0.10.37: stop counting when CodeAque is back
         if (!startupReady) return;   // 0.10.68: first resume waits until the splash/home has painted
         resumeHome();
@@ -1967,6 +1971,8 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             case "settingspin": parentGo(true, true); break;    // 0.10.35
             case "sortapps": sortApps(); break;            // 0.10.27
             case "kidson": enterKids(); break;              // 0.10.26 / 0.10.54: one tap, no PIN, last-used profile
+            case "fzone": openFZone(); break;                 // 0.10.87 The F-Zone
+            case "fzoneboot": toggleFZoneBoot(); break;
             case "boxset": enterBoxSet(); break;             // 0.10.32: no PIN to leave
             case "boxsetboot": toggleBoxSetBoot(); break;
             case "lock": lockToggle(); break;              // 0.10.21
@@ -3008,6 +3014,19 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             prefs.edit().putBoolean("kidsMode", true).remove("parentSettings").remove(ScreenTime.PARENT_STORE_UNTIL).remove(ScreenTime.PARENT_UPDATE_UNTIL).apply();   // last-used kidsProfile (kids / kids12) is left as it is
         else
             prefs.edit().remove("parentSettings").remove(ScreenTime.PARENT_STORE_UNTIL).remove(ScreenTime.PARENT_UPDATE_UNTIL).apply();
+    }
+    // ---------- 0.10.87 The F-Zone (adult, calm; no screen time, no PIN) ----------
+    private void openFZone() {
+        FZoneActivity.away = false;
+        startActivity(new Intent(this, FZoneActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        overridePendingTransition(0, 0);
+    }
+    private void toggleFZoneBoot() {
+        boolean on = !prefs.getBoolean(FZone.PREF_BOOT, false);
+        prefs.edit().putBoolean(FZone.PREF_BOOT, on).apply();
+        toast(on ? "Start in The F-Zone is on. CodeAque (and Home) opens The F-Zone. To come back here, hold the gear in The F-Zone and pick Open full CodeAque."
+                 : "Start in The F-Zone is off.");
+        if (on) openFZone();
     }
     private void alwaysKidsToggle() {
         boolean on = !prefs.getBoolean("alwaysKids", Catalog.ALWAYS_KIDS_DEFAULT);

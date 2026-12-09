@@ -567,6 +567,22 @@ public class CatalogTest {
         check(Catalog.indexOf(adult85, "novaclass") >= 0
                 && adult85.get(Catalog.indexOf(adult85, "novaclass")).items.contains(Catalog.NOVA_CLASS),
                 "default adult home has a Nova Class row");
+        // 0.10.87: The F-Zone
+        check(c.get(0).items.contains(Catalog.FZONE) && "fzone".equals(Catalog.FZONE.action)
+                && "fzoneboot".equals(Catalog.FZONE_BOOT.action), "The F-Zone tile on Featured and its start-mode toggle");
+        check(Catalog.indexOf(adult85, "fzone") >= 0, "default adult home has The F-Zone row");
+        for (Catalog.Category k : Catalog.kidsMode()) check(!k.items.contains(Catalog.FZONE) && !k.items.contains(Catalog.FZONE_BOOT), "F-Zone never in Kids mode");
+        check(FZone.PC_TILES.length == 3 && "GTA Story Mode".equals(FZone.PC_TILES[0][2]) && "GTA Online".equals(FZone.PC_TILES[1][2])
+                && "Cairo".equals(FZone.PC_TILES[2][2]), "three big tiles match the Sunshine app names");
+        check("aptoide://cm.aptoide.pt/deeplink?name=search&keyword=Assassin%27s%20Creed".equals(FZone.aptoideSearchUri("Assassin's Creed")),
+                "Get Games opens an Aptoide search " + FZone.aptoideSearchUri("Assassin's Creed"));
+        check(java.util.Arrays.asList(FZone.GET_GAMES).equals(java.util.List.of("Tomb Raider", "GTA", "Assassin's Creed")), "Get Games buttons");
+        check(FZone.hiddenFromMyGames("com.limelight") && FZone.hiddenFromMyGames("cm.aptoide.pt") && FZone.hiddenFromMyGames("com.codeaque.launcher")
+                && !FZone.hiddenFromMyGames("com.squareenix.oko") && !FZone.hiddenFromMyGames("com.roblox.client"), "her games list filter");
+        check(FZone.shouldRedirect(true, false) && !FZone.shouldRedirect(true, true) && !FZone.shouldRedirect(false, false), "boot into F-Zone, Code's way back");
+        String[] meta = FZone.parseMeta("{\"data\":{\"file\":{\"path\":\"https:\\/\\/pool.apk.aptoide.com\\/aptoide-web\\/cm.apk\",\"md5sum\":\"ABC123\"}}}");
+        check(meta != null && "https://pool.apk.aptoide.com/aptoide-web/cm.apk".equals(meta[0]) && "abc123".equals(meta[1]), "Aptoide meta parse");
+        check(FZone.parseMeta("{\"path\":\"http://x\",\"md5sum\":\"a\"}") == null, "Aptoide download must be https");
 
         check(Catalog.indexOf(c, "trilogies") > 0 && Catalog.indexOf(c, "coop") > 0 && Catalog.indexOf(c, "roblox") > 0, "Trilogies, Co-op, Roblox tabs");
         check(Catalog.TRILOGY_ITEMS.length >= 40 && Catalog.COOP_ITEMS.length >= 20 && Catalog.ROBLOX_ITEMS.length == 12, "verified lists");

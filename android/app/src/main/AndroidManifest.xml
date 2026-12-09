@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="184" android:versionName="0.10.86">
+    android:versionCode="185" android:versionName="0.10.87">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -43,6 +43,9 @@
         <package android:name="ai.x.grok.bot" />
         <!-- 0.10.86: see Nova Class if installed so the tile can open it (GitHub APK if not, no QUERY_ALL_PACKAGES) -->
         <package android:name="com.codeaque.nova" />
+        <!-- 0.10.87 The F-Zone: Moonlight (PC stream tiles) and Aptoide (Get Games) -->
+        <package android:name="com.limelight" />
+        <package android:name="cm.aptoide.pt" />
         <!-- 0.9.4: installed apps and games are found through these entries (no QUERY_ALL_PACKAGES) -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent>
@@ -87,6 +90,11 @@
             <!-- 0.10.30: long-press shortcuts (Adult mode, Settings); both ask for the parent PIN first -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- 0.10.87 The F-Zone: calm adult section (big PC stream tiles, Get Games, her own games). -->
+        <activity android:name=".FZoneActivity" android:exported="false" android:launchMode="singleTask"
+            android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="stateHidden|adjustPan" />
         <!-- 0.10.30: extra home-screen icons. Each opens CodeAque and asks for the parent PIN, then goes to Adult mode
              or Settings. MainActivity turns both off while Lock Mode is on and back on when it is turned off. -->
         <activity-alias android:name=".AdultAlias" android:targetActivity=".MainActivity" android:exported="true"

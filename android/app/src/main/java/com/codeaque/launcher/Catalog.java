@@ -609,6 +609,7 @@ public final class Catalog {
                                             boolean projector, boolean bootanim, Item[] robloxItems) {
         List<Category> c = new ArrayList<>();
         addGameTabs(c, KidsPlay.ADULT, robloxItems != null ? robloxItems : ROBLOX_ITEMS, true);
+        c.add(new Category("fzone", "The F-Zone", "display", FZONE, FZONE_BOOT));   // 0.10.87
         c.add(new Category("novaclass", "Nova Class", "sparkle", NOVA_CLASS));   // 0.10.86
         c.add(new Category("grokbot", "Grok Bot", "chat", GROK_BOT));   // 0.10.85: default adult home (Featured is skipped here)
         List<Category> full = categories(games, apps, emus, roms, projector, bootanim);
@@ -674,6 +675,9 @@ public final class Catalog {
     public static final Item TRILOGY_MODE = act("Trilogy Mode", "pad", "goto:trilogies");
     public static final Item COOP_MODE = act("Co-op Mode", "pad", "goto:coop");
     public static final Item ROBLOX_MODE = act("Roblox Mode", "cube", "goto:roblox");
+    /** 0.10.87: The F-Zone (adult, calm). Not in any Kids list. */
+    public static final Item FZONE = act("The F-Zone", "display", "fzone");
+    public static final Item FZONE_BOOT = act("Start in The F-Zone", "gear", "fzoneboot");
     public static final Item BOXSET_MODE = act("Box Set Mode", "pad", "boxset");
     public static final Item BOXSET_BOOT = act("Lock into Box Set Mode on reboot", "gear", "boxsetboot");
     public static final Item[] TRILOGY_ITEMS = {
@@ -814,7 +818,7 @@ public final class Catalog {
         // 0.10.1: Roblox and Minecraft first on the home (their own icon when installed, else the Play Store page + CodeAque's icon)
         c.add(new Category("steam", "Featured", "display", KIDS_ON, SETTINGS_TILE, INSTALL_KIDS, ROBLOX, MINECRAFT, PLAY_STORE, GEFORCE_NOW, MARVEL_RIVALS, app("Steam Link", "display", "com.valvesoftware.steamlink"),
                 app("Steam", "display", "com.valvesoftware.android.steam.community"),
-                TRILOGY_MODE, COOP_MODE, ROBLOX_MODE, BOXSET_MODE, GROK_BOT, NOVA_CLASS));
+                TRILOGY_MODE, COOP_MODE, ROBLOX_MODE, BOXSET_MODE, FZONE, GROK_BOT, NOVA_CLASS));
         // 0.10.1 Kids: official Google Play listings only, each checked as PEGI 3 or PEGI 7 in the UK (Nov 2026).
         // Their own icon when installed, otherwise CodeAque's generic icon + label and the Play page. No bundled art.
         c.add(new Category("kids", "Kids", "pad", KIDS));
@@ -868,7 +872,7 @@ public final class Catalog {
                 act("Wi-Fi", "wifi", "wifi"), act("Bluetooth", "bt", "bluetooth"),
                 act("Theme", "palette", "theme"), act("Wallpaper", "image", "wallpaper"), act("Nova", "sparkle", "nova"),
                 act("Display", "display", "display"), act("Effects", "sparkle", "effects"),
-                PHONE_SETTINGS, PHONE_ACCOUNTS, HOME_APP, act("Make CodeAque home", "home", "makehome"), act("Hide other launchers", "home", "hidelaunchers"), EXIT_CODEAQUE, act("Game folders", "image", "romfolder"), act("Find Dreamcast games", "disc", "files"), act("Rescan for games", "download", "rescan"), act("Scan details", "disc", "scandetails"), INSTALL_KIDS, KIDS_EMUS, CLASSIC_HOME, act("Kids mode games", "pad", "kidsgames"), act("Sort apps", "grid", "sortapps"), act("Projector mode", "display", "projector"), act("Update", "download", "update"), act("CodeAque boot animation", "download", "bootanim"), act("Force landscape for games", "display", "rotation"), act("Kids mode", "pad", "kids"), act("Ask PIN to install games", "gear", "installpin"), KIDS_PROFILE, SCREEN_TIME, ALWAYS_KIDS, KIDS_LOCK, LOCK_PHONE, REMOVE_OWNER, BOXSET_MODE, BOXSET_BOOT, DOWNLOADS, act("Lock mode", "gear", "lock"), act("Change PIN", "gear", "changepin"), act("Safe contacts", "gear", "safecontacts"), act("Block unknown callers", "gear", "blockunknown"), act("Only call safe numbers", "gear", "safeonly")));
+                PHONE_SETTINGS, PHONE_ACCOUNTS, HOME_APP, act("Make CodeAque home", "home", "makehome"), act("Hide other launchers", "home", "hidelaunchers"), EXIT_CODEAQUE, act("Game folders", "image", "romfolder"), act("Find Dreamcast games", "disc", "files"), act("Rescan for games", "download", "rescan"), act("Scan details", "disc", "scandetails"), INSTALL_KIDS, KIDS_EMUS, CLASSIC_HOME, act("Kids mode games", "pad", "kidsgames"), act("Sort apps", "grid", "sortapps"), act("Projector mode", "display", "projector"), act("Update", "download", "update"), act("CodeAque boot animation", "download", "bootanim"), act("Force landscape for games", "display", "rotation"), act("Kids mode", "pad", "kids"), act("Ask PIN to install games", "gear", "installpin"), KIDS_PROFILE, SCREEN_TIME, ALWAYS_KIDS, KIDS_LOCK, LOCK_PHONE, REMOVE_OWNER, FZONE, FZONE_BOOT, BOXSET_MODE, BOXSET_BOOT, DOWNLOADS, act("Lock mode", "gear", "lock"), act("Change PIN", "gear", "changepin"), act("Safe contacts", "gear", "safecontacts"), act("Block unknown callers", "gear", "blockunknown"), act("Only call safe numbers", "gear", "safeonly")));
         c.add(new Category("nova", "Nova", "sparkle",
                 NOVA_PANEL, NOVA_SHOW, NOVA_VOICE, NOVA_SMARTER, NOVA_HIDE, NOVA_LISTEN_HIDDEN));
         c.add(new Category("power", "Power", "gear", EXIT_CODEAQUE));
