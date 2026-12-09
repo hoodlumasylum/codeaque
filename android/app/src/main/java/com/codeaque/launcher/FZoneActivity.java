@@ -65,7 +65,7 @@ public class FZoneActivity extends Activity {
         immersive();
         View home = extras() ? build() : picker();
         boolean installer = getIntent() != null && ACTION_INSTALLED.equals(getIntent().getAction());
-        if (!extras()) setContentView(home);   // 0.10.88: the picker (poster, then the video) is the splash
+        if (!extras()) { setContentView(home); if (deviceMode() && !installer) showSplash(); }   // 0.10.88 picker; 0.10.89 GTA splash first in device mode
         else if (b == null && !installer) {
             // 0.10.87: ~2 s branded splash (dark, gold wordmark), then straight into the F-Zone home.
             FrameLayout stack = new FrameLayout(this);
@@ -82,6 +82,7 @@ public class FZoneActivity extends Activity {
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (!extras() && deviceMode() && (i == null || i.getAction() == null)) showSplash();   // 0.10.89: every Home press
         handleInstall(i);
         if (i != null && ACTION_LOCK.equals(i.getAction())) setLock(true);
     }
@@ -92,6 +93,8 @@ public class FZoneActivity extends Activity {
         applyKiosk();
         refreshAptoide();
         if (myGamesBox != null) loadMyGames();
+        boolean backFromGame = launching;
+        if (backFromGame && !extras() && deviceMode()) showSplash();   // 0.10.89: every return from a game
         if (loading != null) loading.setVisibility(View.GONE);
         launching = false;
         playMedia();
@@ -157,8 +160,44 @@ public class FZoneActivity extends Activity {
     private boolean launching;
     static volatile String lastState = "";   // for adb checks: "playing", "paused", "launch:<app>"
 
+    // ---------- 0.10.89 F-Zone device mode: GTA splash (about 3 s, with the picker audio) before the picker ----------
+    private FrameLayout pickerRoot;
+    private View splashLayer;
+    private long lastSplash;
+    private boolean deviceMode() {
+        return FZone.deviceMode(prefs.contains(FZone.PREF_DEVICE), prefs.getBoolean(FZone.PREF_DEVICE, false), Build.MODEL);
+    }
+    private void showSplash() {
+        if (pickerRoot == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (splashLayer != null && now - lastSplash < 1500) return;   // one splash per entry, not two
+        lastSplash = now;
+        if (splashLayer != null) { splashLayer.animate().cancel(); pickerRoot.removeView(splashLayer); }
+        FrameLayout layer = new FrameLayout(this);
+        layer.setClickable(true);   // taps do nothing while the splash is up
+        ImageView bd = new ImageView(this);
+        bd.setImageResource(R.drawable.fzone_backdrop);
+        bd.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        layer.addView(bd, new FrameLayout.LayoutParams(-1, -1));
+        ImageView art = new ImageView(this);
+        topFit(art);
+        art.setImageResource(R.drawable.fzone_loading_story);
+        layer.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        pickerRoot.addView(layer, new FrameLayout.LayoutParams(-1, -1));
+        splashLayer = layer;
+        playMedia();   // the picker-loop audio plays under the splash
+        layer.postDelayed(() -> {
+            if (splashLayer != layer) return;
+            layer.animate().alpha(0f).setDuration(350).withEndAction(() -> {
+                if (layer.getParent() == pickerRoot) pickerRoot.removeView(layer);
+                if (splashLayer == layer) splashLayer = null;
+            }).start();
+        }, FZone.DEVICE_SPLASH_MS);
+    }
+
     private View picker() {
         FrameLayout root = new FrameLayout(this);
+        pickerRoot = root;
         root.setBackgroundColor(0xFF000000);
         // 0.10.88: on screens wider than 16:9 the top-fitted art leaves bars at the sides; fill them
         // with a blurred, darkened, stretched copy of the art (static image, no CPU cost).
@@ -809,7 +848,8 @@ public class FZoneActivity extends Activity {
                 (lock ? "Lock device to The F-Zone: ON" : "Lock device to The F-Zone: OFF"),
                 (boot ? "Start in The F-Zone: ON" : "Start in The F-Zone: OFF"),
                 "PC name: " + host,
-                "Open Moonlight (pairing)"};
+                "Open Moonlight (pairing)",
+                (deviceMode() ? "F-Zone device mode (splash on boot): ON" : "F-Zone device mode (splash on boot): OFF")};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("The F-Zone (Code)")
                 .setItems(items, (d, w) -> {
@@ -817,6 +857,7 @@ public class FZoneActivity extends Activity {
                     else if (w == 1) setLock(!lock);
                     else if (w == 2) setBoot(!boot);
                     else if (w == 3) editHost(host);
+                    else if (w == 5) setDeviceMode(!deviceMode());
                     else if (w == 4) {
                         unlockKiosk();   // Moonlight's own menus during pairing
                         Intent i = null;
@@ -883,6 +924,7 @@ public class FZoneActivity extends Activity {
                 d.addPersistentPreferredActivity(a, hf, new android.content.ComponentName(this, MainActivity.class));
                 d.setStatusBarDisabled(a, true);   // no pull-down
                 d.setKeyguardDisabled(a, false);
+                if (deviceMode()) d.clearUserRestriction(a, android.os.UserManager.DISALLOW_INSTALL_APPS);   // 0.10.89: never in F-Zone mode
             } catch (Exception e) { Toast.makeText(this, "Full lock problem: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
         }
         if (!inLockTask()) {
@@ -925,6 +967,21 @@ public class FZoneActivity extends Activity {
             } catch (Exception ignored) { }
         }
         return null;
+    }
+
+    /** Parent PIN only (this menu sits behind it). On: boot/Home/return show the GTA splash, locked, no Kids home. */
+    private void setDeviceMode(boolean on) {
+        android.content.SharedPreferences.Editor ed = prefs.edit().putBoolean(FZone.PREF_DEVICE, on);
+        if (on) ed.putBoolean(FZone.PREF_BOOT, true).putBoolean(FZone.PREF_LOCK, true).putBoolean("kidsMode", false).putBoolean("alwaysKids", false);
+        else ed.putBoolean(FZone.PREF_BOOT, false).putBoolean(FZone.PREF_LOCK, false);
+        ed.apply();
+        if (on) {
+            Toast.makeText(this, "F-Zone device mode is on.", Toast.LENGTH_SHORT).show();
+            applyKiosk();
+        } else {
+            unlockKiosk();
+            Toast.makeText(this, "F-Zone device mode is off. CodeAque starts on its normal home again.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void setBoot(boolean on) {

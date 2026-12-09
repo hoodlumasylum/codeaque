@@ -31,6 +31,12 @@ Pick a game from a wall of big covers, press **A** (or **Enter**), and it starts
 
 (The screenshots use made-up demo games. With no games yet you get a friendly empty screen: `docs/screenshot-empty.png`.)
 
+## What's new in 0.10.89
+
+- **F-Zone device mode.** When on, CodeAque (Home app and device owner) opens straight to a full-screen GTA splash (the story loading art, about 3 s, with the picker-loop audio) and then the F-Zone picker (GTA V Story, GTA Online, Cairo). It does this on every boot, every Home press and every return from a game. No Kids home, no other sections and no games list. Lock task stays on. It is on by default when `Build.MODEL` is `K56`. Turning it on or off needs the parent PIN: hold the gear (top right) in the F-Zone.
+- **Self-update fix.** Before CodeAque installs its own signed APK it clears `DISALLOW_INSTALL_APPS` and `DISALLOW_INSTALL_UNKNOWN_SOURCES`, then puts them back afterwards (Kids: both; F-Zone device mode: unknown sources only). F-Zone device mode never applies `DISALLOW_INSTALL_APPS`. Before this, a device-owner Kids/kiosk device could fail with "User restriction prevents installing". Kids mode no longer ends the update window while the download is still running.
+- **Cairo icon.** The crop is wider, so the N and O of NEO CAIRO and the top of the ankh are no longer clipped.
+
 ## What's new in 0.10.88
 
 **The F-Zone is now a game picker over Code's looping video**, for Frances's KinHank K56.

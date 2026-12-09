@@ -584,6 +584,11 @@ public class CatalogTest {
                 && "GTA Online".equals(FZone.PICKER[1][1]) && "Cairo".equals(FZone.PICKER[2][1]), "picker buttons match the Sunshine apps");
         check(!FZone.onlineArt("GTA Story Mode") && FZone.onlineArt("GTA Online") && FZone.onlineArt("Cairo"), "loading art: story for Story, online for Online and Cairo");
         check(FZone.LOADING_MS >= 800 && FZone.LOADING_MS <= 3000, "loading screen shows briefly before Moonlight");
+        check(FZone.deviceMode(false, false, "K56"), "F-Zone device mode is on by default for the K56");
+        check(!FZone.deviceMode(false, false, "Pixel 8"), "F-Zone device mode is off by default elsewhere");
+        check(!FZone.deviceMode(true, false, "K56"), "the parent PIN choice (off) overrides the K56 default");
+        check(FZone.deviceMode(true, true, "Pixel 8"), "the parent PIN choice (on) works on any device");
+        check(FZone.DEVICE_SPLASH_MS >= 2500 && FZone.DEVICE_SPLASH_MS <= 3500, "GTA splash is about 3 seconds");
         check(java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).containsAll(java.util.List.of("com.codeaque.launcher", "com.limelight", "com.limelight.root"))
                 && !java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).contains("com.android.settings")
                 && !java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).contains("cm.aptoide.pt"), "F-Zone lock allows only CodeAque, Moonlight and the installer");

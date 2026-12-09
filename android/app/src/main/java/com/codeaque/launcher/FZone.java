@@ -18,6 +18,13 @@ public final class FZone {
     /** Branded splash before the F-Zone home. */
     public static final long SPLASH_MS = 2000;
     public static final String PREF_HOST = "fzoneHost";
+    /** 0.10.89 "F-Zone device" mode: boot, Home and every return from a game show the GTA splash, then the picker.
+     *  Absent = on for the KinHank K56 (Build.MODEL "K56") and off everywhere else; a parent PIN choice overrides. */
+    public static final String PREF_DEVICE = "fzoneDevice";
+    public static final long DEVICE_SPLASH_MS = 3000;
+    public static boolean deviceMode(boolean hasPref, boolean pref, String model) {
+        return hasPref ? pref : "K56".equals(model);
+    }
     /** Off by default: the K56 is "just a GTA device" (two big GTA tiles). On: Cairo, Get Games, My Games. */
     public static final String PREF_EXTRAS = "fzoneExtras";
 

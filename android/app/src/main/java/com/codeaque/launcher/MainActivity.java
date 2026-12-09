@@ -68,6 +68,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         UpdateOfferStore.apply(prefs, myVersion());       // 0.10.59: keep Install visible across restarts
         NovaOverlayService.retire(this);             // 0.10.58: stop any leftover over-apps bubble
         ensurePin();                                  // 0.10.23: default parent PIN 1234 (hashed)
+        enforceFZoneDevice();                         // 0.10.89: K56 = F-Zone device (no Kids home)
         if (prefs.getBoolean(FZone.PREF_BOOT, false)) {   // 0.10.87: The F-Zone is the start mode (adult, no Kids/PIN)
             if (prefs.getBoolean("kidsMode", false)) prefs.edit().putBoolean("kidsMode", false).apply();
         } else
@@ -185,6 +186,8 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         scanDreamcast();
         kidsDiff();
         lockResume();                 // 0.10.21
+        enforceFZoneDevice();         // 0.10.89
+        closeInstallWindowIfIdle();   // 0.10.89: never leave the install rules off after an update attempt
         if (fzoneGo()) return;        // 0.10.87: The F-Zone is the start mode
         ensureHome();                 // 0.10.28: stop the Home chooser coming back after restarts
         UpdateOfferStore.apply(prefs, myVersion());
@@ -201,7 +204,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         if (prefs.getBoolean("kidsMode", false)) {
             if (pendingUpdateConfirm) {
                 pendingUpdateConfirm = false;   // installer confirm just launched; keep the update window
-            } else if (parentUpdateGen == updateGen) {
+            } else if (parentUpdateGen == updateGen && !installing) {
                 endParentUpdate();
             }
             if (parentStoreGen == storeGen) {
@@ -1396,7 +1399,9 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             for (String r : KIOSK_RULES) dpm.addUserRestriction(admin, r);
             if (prefs.getBoolean("kidsMode", false))
                 for (String r : KIDS_KIOSK_RULES) {
-                    if (android.os.UserManager.DISALLOW_INSTALL_APPS.equals(r) && (parentStoreActive() || parentUpdateActive()))
+                    if (android.os.UserManager.DISALLOW_INSTALL_APPS.equals(r) && (fzoneDevice() || parentStoreActive() || parentUpdateActive() || installWindowOpen()))
+                        continue;   // 0.10.89: F-Zone mode never applies DISALLOW_INSTALL_APPS
+                    if (android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES.equals(r) && installWindowOpen())
                         continue;
                     if (android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES.equals(r) && parentUpdateActive())
                         continue;   // 0.10.49: our own signed APK update is not from Play
@@ -1901,10 +1906,62 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             // beginParentUpdate() still runs in go so the 10-minute installer window works.
             go.run();
         } else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            closeInstallWindow();
             endParentUpdate();
             Toast.makeText(this, "Update not installed: " + i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE), Toast.LENGTH_LONG).show();
-        } else endParentUpdate();
+        } else { closeInstallWindow(); endParentUpdate(); }
         return true;
+    }
+
+    // ---------- 0.10.89 install window for CodeAque's own signed APK ----------
+    private volatile boolean installing;
+    private static final String PREF_INSTALL_WINDOW = "installWindowUntil";
+    private boolean installWindowOpen() { return System.currentTimeMillis() < prefs.getLong(PREF_INSTALL_WINDOW, 0); }
+    /** Device owner only: drop DISALLOW_INSTALL_APPS and DISALLOW_INSTALL_UNKNOWN_SOURCES (Kids / kiosk / F-Zone) for up to 10 minutes. */
+    private void openInstallWindow() {
+        prefs.edit().putLong(PREF_INSTALL_WINDOW, System.currentTimeMillis() + 10 * 60 * 1000L).apply();
+        if (!deviceOwner()) return;
+        try {
+            android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            android.content.ComponentName admin = adminComponent();
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_INSTALL_APPS);
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+        } catch (Exception ignored) { }
+    }
+    /** Put the rules back: Kids = both; F-Zone device mode = unknown sources only (never DISALLOW_INSTALL_APPS); otherwise nothing. */
+    private void closeInstallWindow() {
+        boolean was = prefs.contains(PREF_INSTALL_WINDOW);
+        prefs.edit().remove(PREF_INSTALL_WINDOW).apply();
+        if (!was || !deviceOwner()) return;
+        try {
+            android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            android.content.ComponentName admin = adminComponent();
+            if (prefs.getBoolean("kidsMode", false) && !fzoneDevice()) {
+                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_INSTALL_APPS);
+                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+            } else if (fzoneDevice()) {
+                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+            }
+        } catch (Exception ignored) { }
+    }
+    private void closeInstallWindowIfIdle() {
+        if (installing || !prefs.contains(PREF_INSTALL_WINDOW)) return;
+        pendingUpdateConfirm = false;   // back from Android's install prompt (done or cancelled): put the rules back
+        closeInstallWindow();
+    }
+    boolean fzoneDevice() {
+        return FZone.deviceMode(prefs.contains(FZone.PREF_DEVICE), prefs.getBoolean(FZone.PREF_DEVICE, false), android.os.Build.MODEL);
+    }
+    /** F-Zone device mode: start in The F-Zone, locked, no Kids home, no always-Kids. */
+    private void enforceFZoneDevice() {
+        if (!fzoneDevice()) return;
+        android.content.SharedPreferences.Editor ed = prefs.edit();
+        boolean ch = false;
+        if (!prefs.getBoolean(FZone.PREF_BOOT, false)) { ed.putBoolean(FZone.PREF_BOOT, true); ch = true; }
+        if (!prefs.getBoolean(FZone.PREF_LOCK, false)) { ed.putBoolean(FZone.PREF_LOCK, true); ch = true; }
+        if (prefs.getBoolean("kidsMode", false)) { ed.putBoolean("kidsMode", false); ch = true; }
+        if (prefs.getBoolean("alwaysKids", Catalog.ALWAYS_KIDS_DEFAULT)) { ed.putBoolean("alwaysKids", false); ch = true; }
+        if (ch) ed.apply();
     }
 
     private void action(String a) {
@@ -2277,6 +2334,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     }
 
     private void install(UpdateInfo u) {
+        installing = true;
         try {
             if (prefs.getBoolean("kidsMode", false)) runOnUiThread(() -> beginParentUpdate());
             toast("Downloading CodeAque " + u.version + " ...");
@@ -2297,6 +2355,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             }
             StringBuilder hex = new StringBuilder(); for (byte x : md.digest()) hex.append(String.format("%02x", x));
             if (!hex.toString().equals(want)) { f.delete(); toast("The download did not match its checksum, so it was not installed."); return; }
+            openInstallWindow();   // 0.10.89: clear DISALLOW_INSTALL_APPS + UNKNOWN_SOURCES right before our own signed APK is installed
             android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
             android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(
                     android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -2312,9 +2371,10 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             }
             f.delete();
         } catch (Exception e) {
+            closeInstallWindow();
             if (prefs.getBoolean("kidsMode", false)) runOnUiThread(() -> endParentUpdate());
             toast("The update could not be installed (" + e.getClass().getSimpleName() + "): " + e.getMessage() + ". Please try again in a few minutes.");
-        }
+        } finally { installing = false; }
     }
 
     // ---------- 0.10.1 Home app: never re-prompt once CodeAque is the default ----------
