@@ -2,7 +2,7 @@
 #  1. Official Sunshine (LizardByte) - the streaming server Moonlight connects to.
 #  2. ViGEmBus (nefarius) - lets Sunshine create a virtual Xbox pad for the K56's controls.
 #  3. Virtual Display Driver (VirtualDrivers) - a hidden second screen (1920x1080) for Frances's game.
-#  4. Sunshine settings: stream ONLY the virtual screen, gamepad only (no mouse/keyboard), the two GTA apps.
+#  4. Sunshine settings: stream ONLY the virtual screen, gamepad only (no mouse/keyboard), the three F-Zone apps (GTA Story Mode, GTA Online, Cairo).
 # Every download is checked against its SHA-256. Nothing already in Sunshine is removed.
 $ErrorActionPreference = 'Stop'
 $here = 'C:\HoodlumAsylumServer\fzone'
@@ -93,8 +93,9 @@ if (-not $apps) { $apps = [pscustomobject]@{ env = [pscustomobject]@{}; apps = @
 $ps = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File'
 $mine = @(
   [pscustomobject]@{ name = 'GTA Story Mode'; 'image-path' = ''; detached = @("$ps `"$here\FZone-Story.ps1`"") },
-  [pscustomobject]@{ name = 'GTA Online';     'image-path' = ''; detached = @("$ps `"$here\FZone-Online.ps1`"") }
-)   # GTA only for now. FZone-Cairo.ps1 is ready for when Code adds Cairo.
+  [pscustomobject]@{ name = 'GTA Online';     'image-path' = ''; detached = @("$ps `"$here\FZone-Online.ps1`"") },
+  [pscustomobject]@{ name = 'Cairo';          'image-path' = ''; detached = @("$ps `"$here\FZone-Cairo.ps1`"") }
+)   # 0.10.88: GTA Story, GTA Online and Cairo (FiveM, Hoodlum Asylum server).
 $apps.apps = @(@($apps.apps | Where-Object { $_.name -notin @('GTA Story Mode','GTA Online','Cairo') }) + $mine)
 ($apps | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $appsPath -Encoding UTF8
 Log ('Sunshine apps: ' + (($apps.apps | ForEach-Object name) -join ', '))

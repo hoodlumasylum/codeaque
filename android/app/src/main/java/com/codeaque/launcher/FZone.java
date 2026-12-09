@@ -21,8 +21,24 @@ public final class FZone {
     /** Off by default: the K56 is "just a GTA device" (two big GTA tiles). On: Cairo, Get Games, My Games. */
     public static final String PREF_EXTRAS = "fzoneExtras";
 
-    /** GTA Story Mode + GTA Online, plus Cairo when extras are on. */
-    public static int tileCount(boolean extras) { return extras ? PC_TILES.length : 2; }
+    /** 0.10.88: the picker always shows all three (GTA V Story, GTA Online, Cairo). */
+    public static int tileCount(boolean extras) { return PC_TILES.length; }
+
+    /** 0.10.88 picker: button label, Sunshine app name, loading screen (true = Online art). */
+    public static final String[][] PICKER = {
+            {"GTA V Story", "GTA Story Mode", "story"},
+            {"GTA Online", "GTA Online", "online"},
+            {"Cairo", "Cairo", "online"},
+    };
+    /** Assets: muted looping picker video (forward then reverse) and its own looping audio (starts 0.7 s in). */
+    public static final String PICKER_VIDEO = "fzone/picker-loop.mp4";
+    public static final String PICKER_AUDIO = "fzone/picker-audio.m4a";
+    /** The loading screen stays up this long before Moonlight takes over. */
+    public static final long LOADING_MS = 1500;
+    public static boolean onlineArt(String sunshineApp) {
+        for (String[] p : PICKER) if (p[1].equals(sunshineApp)) return "online".equals(p[2]);
+        return false;
+    }
     public static final String DEFAULT_HOST = "DESKTOP-HHDDPSC";
 
     public static final String MOONLIGHT_PKG = "com.limelight";

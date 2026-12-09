@@ -63,9 +63,10 @@ public class FZoneActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("codeaque", MODE_PRIVATE);
         immersive();
-        View home = build();
+        View home = extras() ? build() : picker();
         boolean installer = getIntent() != null && ACTION_INSTALLED.equals(getIntent().getAction());
-        if (b == null && !installer) {
+        if (!extras()) setContentView(home);   // 0.10.88: the picker (poster, then the video) is the splash
+        else if (b == null && !installer) {
             // 0.10.87: ~2 s branded splash (dark, gold wordmark), then straight into the F-Zone home.
             FrameLayout stack = new FrameLayout(this);
             stack.addView(home);
@@ -91,6 +92,201 @@ public class FZoneActivity extends Activity {
         applyKiosk();
         refreshAptoide();
         if (myGamesBox != null) loadMyGames();
+        if (loading != null) loading.setVisibility(View.GONE);
+        launching = false;
+        playMedia();
+        startGlow();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        pauseMedia();
+        stopGlow();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        try { if (vp != null) vp.release(); } catch (Exception ignored) { }
+        try { if (ap != null) ap.release(); } catch (Exception ignored) { }
+        vp = null; ap = null;
+    }
+
+    // ---------- 0.10.88 game picker over Code's looping video ----------
+    private android.media.MediaPlayer vp, ap;
+    private android.view.Surface surface;
+    private ImageView poster, loading;
+    private final List<FZoneGlowTile> tiles = new ArrayList<>();
+    private android.animation.ValueAnimator glowClock;
+    private android.media.SoundPool clickPool;
+    private int clickId;
+
+    /** Shared clock for the tiles' gold sweep and glow pulse: 30 fps, ~6 s per lap. */
+    private void startGlow() {
+        if (tiles.isEmpty() || (glowClock != null && glowClock.isStarted())) return;
+        glowClock = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        glowClock.setDuration(6000);
+        glowClock.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        glowClock.setInterpolator(new android.view.animation.LinearInterpolator());
+        final long[] last = {0};
+        glowClock.addUpdateListener(a -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - last[0] < 33) return;
+            last[0] = now;
+            float ph = (Float) a.getAnimatedValue();
+            float pulse = (float) (0.5 - 0.5 * Math.cos(ph * 2 * Math.PI * 2));   // two soft pulses per lap
+            for (int i = 0; i < tiles.size(); i++) tiles.get(i).tick((ph + i * 0.33f) % 1f, pulse);
+        });
+        glowClock.start();
+    }
+
+    private void stopGlow() {
+        if (glowClock != null) { glowClock.cancel(); glowClock = null; }
+    }
+
+    /** Tap feel: short click sound and a light haptic tick. */
+    private void feedback(View v) {
+        try { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); } catch (Exception ignored) { }
+        try {
+            if (clickPool == null) {
+                clickPool = new android.media.SoundPool.Builder().setMaxStreams(2).build();
+                clickId = clickPool.load(getAssets().openFd("hhselect.wav"), 1);
+            }
+            clickPool.play(clickId, 0.8f, 0.8f, 1, 0, 1f);
+        } catch (Exception ignored) { }
+    }
+    private boolean launching;
+    static volatile String lastState = "";   // for adb checks: "playing", "paused", "launch:<app>"
+
+    private View picker() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        // 0.10.88: on screens wider than 16:9 the top-fitted art leaves bars at the sides; fill them
+        // with a blurred, darkened, stretched copy of the art (static image, no CPU cost).
+        ImageView backdrop = new ImageView(this);
+        backdrop.setImageResource(R.drawable.fzone_backdrop);
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        android.view.TextureView tv = new android.view.TextureView(this);
+        tv.setOpaque(false);
+        root.addView(tv, new FrameLayout.LayoutParams(-1, -1));
+        poster = new ImageView(this);
+        topFit(poster);
+        poster.setImageResource(R.drawable.fzone_loading_story);
+        root.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+        tv.setSurfaceTextureListener(new FZoneSurface(this, tv));
+
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x99000000, 0x00000000}));
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.42f), Gravity.BOTTOM);
+        root.addView(shade, sl);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        View first = null;
+        int[] icons = {R.drawable.fzone_icon_story, R.drawable.fzone_icon_online, R.drawable.fzone_icon_cairo};
+        tiles.clear();
+        for (int i = 0; i < FZone.PICKER.length; i++) {
+            String[] p = FZone.PICKER[i];
+            FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], p[0]);
+            btn.setContentDescription(p[0]);
+            final String app = p[1];
+            btn.setOnClickListener(v -> { feedback(v); launch(app); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            if (i > 0) lp.leftMargin = dp(18);
+            row.addView(btn, lp);
+            tiles.add(btn);
+            if (first == null) first = btn;
+        }
+        int tileH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
+        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-1, Math.max(dp(150), tileH), Gravity.BOTTOM);
+        rl.leftMargin = rl.rightMargin = dp(36); rl.bottomMargin = dp(14);
+        root.addView(row, rl);
+
+        TextView gear = text("\u2699", 18, 0x66FFFFFF, false);
+        gear.setPadding(dp(16), dp(12), dp(16), dp(12));
+        gear.setOnLongClickListener(v -> { menu(); return true; });
+        root.addView(gear, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+
+        loading = new ImageView(this);
+        topFit(loading);
+        loading.setBackgroundColor(Color.TRANSPARENT);   // the backdrop fills any side bars
+        loading.setClickable(true);
+        loading.setVisibility(View.GONE);
+        root.addView(loading, new FrameLayout.LayoutParams(-1, -1));
+        if (first != null) { final View f = first; f.post(f::requestFocus); }
+        return root;
+    }
+
+    void surfaceReady(android.view.TextureView tv, android.graphics.SurfaceTexture st, int w, int h) {
+        // Fill the screen (centre-crop the 16:9 video).
+        // 0.10.88: fit the whole 16:9 art, anchored to the top, so no heads are ever cut off.
+        // Anything left over is below (black), where the icon tiles sit.
+        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh);
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(vw * s / w, vh * s / h);
+        m.postTranslate((w - vw * s) / 2f, 0f);
+        tv.setTransform(m);
+        surface = new android.view.Surface(st);
+        try {
+            android.content.res.AssetFileDescriptor fd = getAssets().openFd(FZone.PICKER_VIDEO);
+            vp = new android.media.MediaPlayer();
+            vp.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build());
+            vp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength()); fd.close();
+            vp.setSurface(surface);
+            vp.setVolume(0f, 0f);   // the sound is its own track (ap)
+            vp.setLooping(true);
+            vp.setOnInfoListener((mp, what, extra) -> {
+                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && poster != null)
+                    poster.animate().alpha(0f).setDuration(300).start();
+                return false;
+            });
+            vp.setOnPreparedListener(mp -> { if (!launching && hasWindowFocusOrResumed()) mp.start(); });
+            vp.prepareAsync();
+        } catch (Exception e) { vp = null; }
+        try {
+            android.content.res.AssetFileDescriptor fd = getAssets().openFd(FZone.PICKER_AUDIO);
+            ap = new android.media.MediaPlayer();
+            ap.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            ap.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength()); fd.close();
+            ap.setLooping(true);
+            ap.setOnPreparedListener(mp -> { if (!launching && hasWindowFocusOrResumed()) { mp.start(); lastState = "playing"; } });
+            ap.prepareAsync();
+        } catch (Exception e) { ap = null; }
+    }
+
+    private boolean resumed;
+    private boolean hasWindowFocusOrResumed() { return resumed; }
+
+    private void playMedia() {
+        resumed = true;
+        try { if (vp != null && !vp.isPlaying()) vp.start(); } catch (Exception ignored) { }
+        try { if (ap != null && !ap.isPlaying()) { ap.start(); lastState = "playing"; } } catch (Exception ignored) { }
+        android.util.Log.i("FZone", "resume picker audioPlaying=" + (ap != null && ap.isPlaying()) + " videoPlaying=" + (vp != null && vp.isPlaying()));
+    }
+
+    private void pauseMedia() {
+        resumed = false;
+        try { if (vp != null && vp.isPlaying()) vp.pause(); } catch (Exception ignored) { }
+        try { if (ap != null && ap.isPlaying()) ap.pause(); } catch (Exception ignored) { }
+        if (!lastState.startsWith("launch")) lastState = "paused";
+    }
+
+    /** Tap: stop the sound, show the full-screen loading art, then hand over to Moonlight. */
+    private void launch(String app) {
+        if (launching) return;
+        launching = true;
+        pauseMedia();
+        lastState = "launch:" + app;
+        android.util.Log.i("FZone", "launch " + app + " audioPlaying=" + (ap != null && ap.isPlaying()));
+        loading.setImageResource(FZone.onlineArt(app) ? R.drawable.fzone_loading_online : R.drawable.fzone_loading_story);
+        loading.setAlpha(0f);
+        loading.setVisibility(View.VISIBLE);
+        loading.animate().alpha(1f).setDuration(200).start();
+        loading.postDelayed(() -> stream(app), FZone.LOADING_MS);
     }
 
     @Override public void onWindowFocusChanged(boolean has) {
@@ -108,8 +304,33 @@ public class FZoneActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { getWindow().setDecorFitsSystemWindows(false); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Top-aligned "fit": the whole picture is shown, centred sideways, touching the top. */
+    static void topFit(ImageView iv) {
+        iv.setScaleType(ImageView.ScaleType.MATRIX);
+        Runnable r = () -> {
+            Drawable d = iv.getDrawable();
+            if (d == null || iv.getWidth() == 0) return;
+            float dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
+            float s = Math.min(iv.getWidth() / dw, iv.getHeight() / dh);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(s, s);
+            m.postTranslate((iv.getWidth() - dw * s) / 2f, 0f);
+            iv.setImageMatrix(m);
+        };
+        iv.addOnLayoutChangeListener((v, a1, b1, c1, d1, a2, b2, c2, d2) -> r.run());
+        iv.post(r);
     }
 
     private int dp(float v) {
@@ -298,7 +519,7 @@ public class FZoneActivity extends Activity {
         if (ml == null) {
             Toast.makeText(this, "Moonlight isn't installed yet.", Toast.LENGTH_LONG).show();
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + FZone.MOONLIGHT_PKG)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            catch (Exception ignored) { }
+            catch (Exception e) { backToPicker(); }
             return;
         }
         String host = prefs.getString(FZone.PREF_HOST, FZone.DEFAULT_HOST);
@@ -311,7 +532,14 @@ public class FZoneActivity extends Activity {
         // Home brings her straight back here and onResume pins again. Full lock (device owner) allows Moonlight.
         if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
         try { startActivity(i); }
-        catch (Exception e) { Toast.makeText(this, "Moonlight could not start " + sunshineApp + ": " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+        catch (Exception e) { Toast.makeText(this, "Moonlight could not start " + sunshineApp + ": " + e.getMessage(), Toast.LENGTH_LONG).show(); backToPicker(); }
+    }
+
+    /** Moonlight didn't open: hide the loading screen and play the picker again. */
+    private void backToPicker() {
+        if (loading != null) loading.setVisibility(View.GONE);
+        launching = false;
+        if (resumed) playMedia();
     }
 
     // ---------- Aptoide ----------
@@ -735,6 +963,16 @@ public class FZoneActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) { menu(); return true; }
         return super.onKeyLongPress(keyCode, event);
     }
+}
+
+/** Top-level (d8 34 dislikes some inner listener classes here). */
+final class FZoneSurface implements android.view.TextureView.SurfaceTextureListener {
+    private final FZoneActivity a; private final android.view.TextureView tv;
+    FZoneSurface(FZoneActivity a, android.view.TextureView tv) { this.a = a; this.tv = tv; }
+    @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { a.surfaceReady(tv, st, w, h); }
+    @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) { }
+    @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
+    @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) { }
 }
 
 /** Top-level (not inner) like KidsSearchWatch: d8 34 fails on an inner TextWatcher class here. */

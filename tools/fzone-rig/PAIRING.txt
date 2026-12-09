@@ -8,5 +8,5 @@ First, on this PC: double-click "Set up F-Zone streaming" on the Desktop and pre
 3) On the PC, open https://localhost:47990 (accept the browser warning).
    (First time only: it asks you to make a username and password - pick any.)
    Click PIN, type the 4 numbers, press Send.
-4) Moonlight now shows GTA Story Mode and GTA Online. Press Home - done.
-   From now on the two big F-Zone tiles go straight into GTA.
+4) Moonlight now shows GTA Story Mode, GTA Online and Cairo. Press Home - done.
+   From now on the three F-Zone buttons go straight into the games.

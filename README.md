@@ -31,6 +31,20 @@ Pick a game from a wall of big covers, press **A** (or **Enter**), and it starts
 
 (The screenshots use made-up demo games. With no games yet you get a friendly empty screen: `docs/screenshot-empty.png`.)
 
+## What's new in 0.10.88
+
+**The F-Zone is now a game picker over Code's looping video**, for Frances's KinHank K56.
+
+- **Background video.** Code's `picker-loop.mp4` plays in the background and fills the screen. As supplied it jumped when it restarted, so it now plays forwards and then backwards (19.9 s). The joins at the turn and at the loop are smooth. It is re-encoded to H.264 at 1280x720 (3.3 MB) and played muted.
+- **Sound.** The sound is its own looping track, `picker-audio.m4a`. It is cut from 0.7 s into Code's audio, past its fade-in from silence, so repeating it has no quiet dip. There is a small level change where it loops (it ends around -36 dB and restarts around -30 dB). The sound plays while the picker is up, stops as soon as a button is tapped, and starts again when she comes back.
+- **Poster.** Until the video draws its first frame, the picker shows `loading-story.png`.
+- **Three big buttons along the bottom**, over a subtle dark gradient, with a gold outline: **GTA V Story** (normal GTA, Sunshine app "GTA Story Mode"), **GTA Online** and **Cairo** (Sunshine app "Cairo"). Each opens Moonlight straight into that Sunshine app.
+- **Loading screens.** After a tap, a full-screen loading image shows for about 1.5 s before Moonlight takes over: `loading-story.png` for GTA V Story, `loading-online.png` for GTA Online and Cairo. The images are compressed to WebP (about 0.55 MB each) and are otherwise unchanged.
+- **Unchanged:** the kiosk lock, Code's hidden exit (hold the gear, then his PIN), and no other games, store or installed-apps list.
+- **PC side:** `Install-FZone.ps1` now also adds the Sunshine app **Cairo** (`FZone-Cairo.ps1`: the Hoodlum Asylum server, then FiveM for GTAV Enhanced, on the virtual screen).
+
+The Android APK in this release is 0.10.88 (versionCode 186), 104,895,852 bytes.
+
 ## What's new in 0.10.87
 
 **The F-Zone on the Android launcher**: a calm, grown-up GTA screen for Frances's KinHank K56. It has no screen-time limits.
