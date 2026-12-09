@@ -49,6 +49,7 @@ public class FZoneActivity extends Activity {
     static final int BG = 0xFF0D0E11, CARD = 0xFF17191E, CARD_HI = 0xFF1F2228,
             LINE = 0xFF2A2D34, TEXT = 0xFFECE9E2, DIM = 0xFF8C8F96, GOLD = 0xFFC9A86A;
     static final String ACTION_INSTALLED = "com.codeaque.launcher.FZONE_INSTALLED";
+    static final String ACTION_LOCK = "com.codeaque.launcher.FZONE_LOCK";
 
     private SharedPreferences prefs;
     private LinearLayout myGamesBox;
@@ -62,20 +63,34 @@ public class FZoneActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("codeaque", MODE_PRIVATE);
         immersive();
-        setContentView(build());
+        View home = build();
+        boolean installer = getIntent() != null && ACTION_INSTALLED.equals(getIntent().getAction());
+        if (b == null && !installer) {
+            // 0.10.87: ~2 s branded splash (dark, gold wordmark), then straight into the F-Zone home.
+            FrameLayout stack = new FrameLayout(this);
+            stack.addView(home);
+            View splash = splash();
+            stack.addView(splash);
+            setContentView(stack);
+            splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(350)
+                    .withEndAction(() -> stack.removeView(splash)).start(), FZone.SPLASH_MS);
+        } else setContentView(home);
         handleInstall(getIntent());
+        if (getIntent() != null && ACTION_LOCK.equals(getIntent().getAction())) { setIntent(new Intent()); setLock(true); }
     }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         handleInstall(i);
+        if (i != null && ACTION_LOCK.equals(i.getAction())) setLock(true);
     }
 
     @Override protected void onResume() {
         super.onResume();
         immersive();
+        applyKiosk();
         refreshAptoide();
-        loadMyGames();
+        if (myGamesBox != null) loadMyGames();
     }
 
     @Override public void onWindowFocusChanged(boolean has) {
@@ -126,7 +141,10 @@ public class FZoneActivity extends Activity {
         v.setOnFocusChangeListener((x, f) -> x.setBackground(box(f ? CARD_HI : CARD, f ? GOLD : LINE, radius)));
     }
 
+    private boolean extras() { return prefs.getBoolean(FZone.PREF_EXTRAS, false); }
+
     private View build() {
+        boolean extras = extras();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         ScrollView sv = new ScrollView(this);
@@ -164,21 +182,22 @@ public class FZoneActivity extends Activity {
 
         // Three big PC tiles.
         LinearLayout big = new LinearLayout(this);
-        int h = Math.max(dp(170), (int) (getResources().getDisplayMetrics().heightPixels * 0.42f));
+        int h = Math.max(dp(170), (int) (getResources().getDisplayMetrics().heightPixels * (extras ? 0.42f : 0.66f)));
         LinearLayout.LayoutParams bigLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h);
         bigLp.topMargin = dp(22);
         View first = null;
-        for (int i = 0; i < FZone.PC_TILES.length; i++) {
+        int tiles = FZone.tileCount(extras);
+        for (int i = 0; i < tiles; i++) {
             String[] t = FZone.PC_TILES[i];
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.BOTTOM | Gravity.START);
             card.setPadding(dp(24), dp(20), dp(24), dp(22));
             focusable(card, 22);
-            TextView glyph = text(i == 2 ? "\u25b3" : "\u25cb", 40, GOLD, true);
+            TextView glyph = text(i == 2 ? "\u25b3" : "\u25cb", extras ? 40 : 56, GOLD, true);
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1);
             card.addView(glyph, gl);
-            card.addView(text(t[0], 26, TEXT, true));
+            card.addView(text(t[0], extras ? 26 : 34, TEXT, true));
             TextView sub = text(t[1], 13, DIM, false);
             sub.setPadding(0, dp(4), 0, 0);
             card.addView(sub);
@@ -191,6 +210,11 @@ public class FZoneActivity extends Activity {
         }
         col.addView(big, bigLp);
 
+        if (!extras) {   // 0.10.87: "just a GTA device" - two big GTA tiles only
+            search.setVisibility(View.GONE);
+            if (first != null) { final View f = first; f.post(f::requestFocus); }
+            return root;
+        }
         // Get Games: Aptoide (one-click install) + searches.
         col.addView(header("Get Games"));
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -237,6 +261,29 @@ public class FZoneActivity extends Activity {
         return root;
     }
 
+    private View splash() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setBackgroundColor(BG);
+        v.setClickable(true);   // taps wait for the splash to finish
+        TextView word = text("F-ZONE", 54, GOLD, true);
+        word.setLetterSpacing(0.45f);
+        v.addView(word);
+        View line = new View(this);
+        line.setBackgroundColor(GOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(72), dp(1.5f));
+        lp.topMargin = dp(18);
+        v.addView(line, lp);
+        TextView by = text("CODEAQUE", 11, DIM, false);
+        by.setLetterSpacing(0.5f);
+        by.setPadding(0, dp(14), 0, 0);
+        v.addView(by);
+        word.setAlpha(0f);
+        word.animate().alpha(1f).setDuration(600).start();
+        return v;
+    }
+
     private TextView header(String s) {
         TextView t = text(s.toUpperCase(Locale.ROOT), 12, DIM, false);
         t.setLetterSpacing(0.25f);
@@ -246,7 +293,9 @@ public class FZoneActivity extends Activity {
 
     // ---------- PC streaming ----------
     private void stream(String sunshineApp) {
-        if (!installed(FZone.MOONLIGHT_PKG)) {
+        String ml = null;
+        for (String p : FZone.MOONLIGHT_PKGS) if (installed(p)) { ml = p; break; }
+        if (ml == null) {
             Toast.makeText(this, "Moonlight isn't installed yet.", Toast.LENGTH_LONG).show();
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + FZone.MOONLIGHT_PKG)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
             catch (Exception ignored) { }
@@ -254,10 +303,13 @@ public class FZoneActivity extends Activity {
         }
         String host = prefs.getString(FZone.PREF_HOST, FZone.DEFAULT_HOST);
         Intent i = new Intent(Intent.ACTION_MAIN)
-                .setClassName(FZone.MOONLIGHT_PKG, FZone.MOONLIGHT_TRAMPOLINE)
+                .setClassName(ml, FZone.MOONLIGHT_TRAMPOLINE)
                 .putExtra(FZone.EXTRA_HOST_NAME, host)
                 .putExtra(FZone.EXTRA_APP_NAME, sunshineApp)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Screen pinning (no device owner) blocks opening another app, so unpin for the stream;
+        // Home brings her straight back here and onResume pins again. Full lock (device owner) allows Moonlight.
+        if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
         try { startActivity(i); }
         catch (Exception e) { Toast.makeText(this, "Moonlight could not start " + sunshineApp + ": " + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
@@ -494,26 +546,157 @@ public class FZoneActivity extends Activity {
     }
 
     // ---------- Code's menu (hold the gear) ----------
+    /** Code's hidden exit: hold the gear (or Select), then the parent PIN. */
     private void menu() {
+        String stored = prefs.getString("lockPin", null);
+        if (stored == null) { codeMenu(); return; }   // no PIN made yet on this device
+        long wait = prefs.getLong("lockWaitUntil", 0) - System.currentTimeMillis();
+        if (wait > 0) { Toast.makeText(this, "Try again in " + ((wait + 999) / 1000) + " s.", Toast.LENGTH_SHORT).show(); return; }
+        EditText e = new EditText(this);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e.setHint("PIN");
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("The F-Zone")
+                .setView(e)
+                .setPositiveButton("OK", (d, w) -> {
+                    if (LockPin.check(e.getText().toString().trim(), stored)) {
+                        prefs.edit().putInt("lockWrong", 0).apply();
+                        codeMenu();
+                    } else {
+                        int wrong = prefs.getInt("lockWrong", 0) + 1;
+                        prefs.edit().putInt("lockWrong", wrong).putLong("lockWaitUntil", System.currentTimeMillis() + LockPin.backoff(wrong)).apply();
+                        Toast.makeText(this, "Wrong PIN.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null).create();
+        dlg.show();
+    }
+
+    private void codeMenu() {
         boolean boot = prefs.getBoolean(FZone.PREF_BOOT, false);
+        boolean lock = prefs.getBoolean(FZone.PREF_LOCK, false);
         String host = prefs.getString(FZone.PREF_HOST, FZone.DEFAULT_HOST);
         String[] items = {
-                "Open full CodeAque",
-                (boot ? "Start in The F-Zone: ON (tap to turn off)" : "Start in The F-Zone: OFF (tap to turn on)"),
+                "Open full CodeAque (unlocks until restart)",
+                (lock ? "Lock device to The F-Zone: ON" : "Lock device to The F-Zone: OFF"),
+                (boot ? "Start in The F-Zone: ON" : "Start in The F-Zone: OFF"),
                 "PC name: " + host,
                 "Open Moonlight (pairing)"};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("The F-Zone")
+                .setTitle("The F-Zone (Code)")
                 .setItems(items, (d, w) -> {
                     if (w == 0) leave();
-                    else if (w == 1) setBoot(!boot);
-                    else if (w == 2) editHost(host);
-                    else if (w == 3) {
-                        Intent i = getPackageManager().getLaunchIntentForPackage(FZone.MOONLIGHT_PKG);
+                    else if (w == 1) setLock(!lock);
+                    else if (w == 2) setBoot(!boot);
+                    else if (w == 3) editHost(host);
+                    else if (w == 4) {
+                        unlockKiosk();   // Moonlight's own menus during pairing
+                        Intent i = null;
+                        for (String p : FZone.MOONLIGHT_PKGS) if (i == null) i = getPackageManager().getLaunchIntentForPackage(p);
                         if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                         else Toast.makeText(this, "Moonlight isn't installed.", Toast.LENGTH_SHORT).show();
                     }
                 }).show();
+    }
+
+    // ---------- Kiosk: the K56 stays in The F-Zone ----------
+    private android.app.admin.DevicePolicyManager dpm() { return (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE); }
+    private android.content.ComponentName admin() {
+        android.content.ComponentName a = new android.content.ComponentName(this, AdminReceiver.class);
+        android.content.ComponentName b = new android.content.ComponentName(this, CodeAqueAdmin.class);
+        try { if (dpm().isAdminActive(b) && !dpm().isAdminActive(a)) return b; } catch (Exception ignored) { }
+        return a;
+    }
+    private boolean owner() { try { return dpm().isDeviceOwnerApp(getPackageName()); } catch (Exception e) { return false; } }
+    private boolean kioskWanted() { return prefs.getBoolean(FZone.PREF_LOCK, false) && !away; }
+
+    private void setLock(boolean on) {
+        prefs.edit().putBoolean(FZone.PREF_LOCK, on).apply();
+        if (on) {
+            prefs.edit().putBoolean(FZone.PREF_BOOT, true).apply();
+            Toast.makeText(this, "Locking to The F-Zone\u2026", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                String why = rootSetup();
+                ui(() -> { applyKiosk(); if (why != null) Toast.makeText(this, why, Toast.LENGTH_LONG).show(); });
+            }, "fzone-lock").start();
+        } else {
+            unlockKiosk();
+            Toast.makeText(this, "The F-Zone lock is off.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** With root: CodeAque becomes the Home app and (if Android allows it) the device owner for a full lock.
+     *  Returns a short note when the full lock isn't possible, else null. */
+    private String rootSetup() {
+        String home = getPackageName() + "/.MainActivity";
+        suRun("cmd package set-home-activity " + home);
+        if (owner()) return null;
+        String out = suRun("dpm set-device-owner " + getPackageName() + "/.AdminReceiver");
+        if (owner()) return null;
+        if (out == null) return "No root answer, so The F-Zone uses screen pinning (Back + Recents held together can still unpin).";
+        if (out.contains("account")) return "Android won't allow the full lock while a Google account is signed in on this device, so The F-Zone uses screen pinning.";
+        return "The full lock couldn't be set (" + FZone.firstLine(out) + "), so The F-Zone uses screen pinning.";
+    }
+
+    private void applyKiosk() {
+        if (!kioskWanted()) return;
+        if (owner()) {
+            try {
+                android.app.admin.DevicePolicyManager d = dpm(); android.content.ComponentName a = admin();
+                java.util.Set<String> allow = new java.util.TreeSet<>(java.util.Arrays.asList(FZone.lockTaskPackages(getPackageName())));
+                try {
+                    String ime = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+                    if (ime != null && ime.contains("/")) allow.add(ime.substring(0, ime.indexOf('/')));
+                } catch (Exception ignored) { }
+                d.setLockTaskPackages(a, allow.toArray(new String[0]));
+                if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(a, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
+                android.content.IntentFilter hf = new android.content.IntentFilter(Intent.ACTION_MAIN);
+                hf.addCategory(Intent.CATEGORY_HOME); hf.addCategory(Intent.CATEGORY_DEFAULT);
+                d.addPersistentPreferredActivity(a, hf, new android.content.ComponentName(this, MainActivity.class));
+                d.setStatusBarDisabled(a, true);   // no pull-down
+                d.setKeyguardDisabled(a, false);
+            } catch (Exception e) { Toast.makeText(this, "Full lock problem: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+        }
+        if (!inLockTask()) {
+            try { startLockTask(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void unlockKiosk() {
+        try { if (inLockTask()) stopLockTask(); } catch (Exception ignored) { }
+        if (owner()) {
+            try { dpm().setStatusBarDisabled(admin(), false); } catch (Exception ignored) { }
+        }
+    }
+
+    private boolean inLockTask() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            return am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE;
+        } catch (Exception e) { return false; }
+    }
+
+    /** One root command through the K56's own su (stdin form first, like SuRun). Output, or null without root. */
+    private String suRun(String cmd) {
+        for (String bin : new String[]{"/system/xbin/su", "/system/bin/su", "su"}) {
+            if (bin.startsWith("/") && !new java.io.File(bin).exists()) continue;
+            try {
+                Process p = new ProcessBuilder(bin).redirectErrorStream(true).start();
+                try (java.io.OutputStream o = p.getOutputStream()) { o.write((cmd + " 2>&1\nexit\n").getBytes("UTF-8")); }
+                StringBuilder out = new StringBuilder();
+                Thread rd = new Thread(() -> {
+                    try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+                        String l; while ((l = r.readLine()) != null) out.append(l).append('\n');
+                    } catch (Exception ignored) { }
+                });
+                rd.start();
+                boolean ended = Build.VERSION.SDK_INT >= 26 ? p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS) : p.waitFor() >= 0;
+                if (!ended) { p.destroy(); continue; }
+                rd.join(2000);
+                return out.toString();
+            } catch (Exception ignored) { }
+        }
+        return null;
     }
 
     private void setBoot(boolean on) {
@@ -538,6 +721,7 @@ public class FZoneActivity extends Activity {
 
     private void leave() {
         away = true;
+        unlockKiosk();
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
     }

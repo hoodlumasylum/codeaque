@@ -1,9 +1,12 @@
 THE F-ZONE - PAIRING (one time only)
 
-1) On the K56, hold the little gear (top right) in The F-Zone and tap "Open Moonlight (pairing)".
+First, on this PC: double-click "Set up F-Zone streaming" on the Desktop and press Yes.
+
+1) On the K56, hold the little gear (top right) in The F-Zone, type your CodeAque PIN,
+   and tap "Open Moonlight (pairing)".
 2) Tap DESKTOP-HHDDPSC. Moonlight shows a 4-number PIN.
-3) On the PC, open https://localhost:47990 (accept the browser warning), go to PIN,
+3) On the PC, open https://localhost:47990 (accept the browser warning).
    (First time only: it asks you to make a username and password - pick any.)
-   Type the 4 numbers, press Send.
-4) Moonlight now shows GTA Story Mode, GTA Online and Cairo. Press Home - done.
-   From now on the big F-Zone icons go straight into the game.
+   Click PIN, type the 4 numbers, press Send.
+4) Moonlight now shows GTA Story Mode and GTA Online. Press Home - done.
+   From now on the two big F-Zone tiles go straight into GTA.

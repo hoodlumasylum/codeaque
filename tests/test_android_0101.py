@@ -66,7 +66,9 @@ def test_home_chooser_never_reprompts():
     filters = man.split("<intent-filter>")[1:]
     home = [f for f in filters if "category.HOME" in f]
     assert len(home) == 1 and "category.LAUNCHER" not in home[0] and "LEANBACK" not in home[0]
-    assert man.count("<activity ") == 1 and 'launchMode="singleTask"' in man
+    assert man.count("<activity ") == 2 and 'launchMode="singleTask"' in man   # 0.10.87: + The F-Zone
+    fz = man.split('android:name=".FZoneActivity"', 1)[1].split("/>", 1)[0]
+    assert 'android:exported="false"' in fz and "intent-filter" not in fz   # never a second Home
     # 0.10.30: the CodeAque Adult / Settings aliases are app-drawer entries only, never a second Home
     for alias in man.split("<activity-alias")[1:]:
         assert "category.HOME" not in alias.split("</activity-alias>")[0]

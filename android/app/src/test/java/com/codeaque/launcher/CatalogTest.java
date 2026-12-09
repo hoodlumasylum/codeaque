@@ -579,6 +579,13 @@ public class CatalogTest {
         check(java.util.Arrays.asList(FZone.GET_GAMES).equals(java.util.List.of("Tomb Raider", "GTA", "Assassin's Creed")), "Get Games buttons");
         check(FZone.hiddenFromMyGames("com.limelight") && FZone.hiddenFromMyGames("cm.aptoide.pt") && FZone.hiddenFromMyGames("com.codeaque.launcher")
                 && !FZone.hiddenFromMyGames("com.squareenix.oko") && !FZone.hiddenFromMyGames("com.roblox.client"), "her games list filter");
+        check(FZone.tileCount(false) == 2 && FZone.tileCount(true) == 3, "GTA-only main screen: two big tiles; Cairo only with extras");
+        check(java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).containsAll(java.util.List.of("com.codeaque.launcher", "com.limelight", "com.limelight.root"))
+                && !java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).contains("com.android.settings")
+                && !java.util.Arrays.asList(FZone.lockTaskPackages("com.codeaque.launcher")).contains("cm.aptoide.pt"), "F-Zone lock allows only CodeAque, Moonlight and the installer");
+        check("Not allowed".equals(FZone.firstLine("\n  Not allowed\nmore")), "first line of su output");
+        check(Catalog.FZONE_LOCK.action.equals("fzonelock"), "Lock device to The F-Zone in Settings");
+        check(FZone.SPLASH_MS >= 1500 && FZone.SPLASH_MS <= 2500, "F-Zone splash is about 2 s");
         check(FZone.shouldRedirect(true, false) && !FZone.shouldRedirect(true, true) && !FZone.shouldRedirect(false, false), "boot into F-Zone, Code's way back");
         String[] meta = FZone.parseMeta("{\"data\":{\"file\":{\"path\":\"https:\\/\\/pool.apk.aptoide.com\\/aptoide-web\\/cm.apk\",\"md5sum\":\"ABC123\"}}}");
         check(meta != null && "https://pool.apk.aptoide.com/aptoide-web/cm.apk".equals(meta[0]) && "abc123".equals(meta[1]), "Aptoide meta parse");

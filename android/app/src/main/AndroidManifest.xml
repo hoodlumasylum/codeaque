@@ -45,6 +45,7 @@
         <package android:name="com.codeaque.nova" />
         <!-- 0.10.87 The F-Zone: Moonlight (PC stream tiles) and Aptoide (Get Games) -->
         <package android:name="com.limelight" />
+        <package android:name="com.limelight.root" />
         <package android:name="cm.aptoide.pt" />
         <!-- 0.9.4: installed apps and games are found through these entries (no QUERY_ALL_PACKAGES) -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>

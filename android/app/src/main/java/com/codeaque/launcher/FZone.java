@@ -13,10 +13,21 @@ public final class FZone {
     private FZone() {}
 
     public static final String PREF_BOOT = "fzoneBoot";
+    /** Kiosk: the device stays in The F-Zone (lock task; full lock when CodeAque is device owner). */
+    public static final String PREF_LOCK = "fzoneLock";
+    /** Branded splash before the F-Zone home. */
+    public static final long SPLASH_MS = 2000;
     public static final String PREF_HOST = "fzoneHost";
+    /** Off by default: the K56 is "just a GTA device" (two big GTA tiles). On: Cairo, Get Games, My Games. */
+    public static final String PREF_EXTRAS = "fzoneExtras";
+
+    /** GTA Story Mode + GTA Online, plus Cairo when extras are on. */
+    public static int tileCount(boolean extras) { return extras ? PC_TILES.length : 2; }
     public static final String DEFAULT_HOST = "DESKTOP-HHDDPSC";
 
     public static final String MOONLIGHT_PKG = "com.limelight";
+    /** Play Store / GitHub non-root build first, then the GitHub root build. Same trampoline class in both. */
+    public static final String[] MOONLIGHT_PKGS = {"com.limelight", "com.limelight.root"};
     public static final String MOONLIGHT_TRAMPOLINE = "com.limelight.ShortcutTrampoline";
     /** Moonlight's own extra names (AppView.NAME_EXTRA, Game.EXTRA_APP_NAME). */
     public static final String EXTRA_HOST_NAME = "Name";
@@ -64,6 +75,18 @@ public final class FZone {
     /** Boot straight into the F-Zone unless Code chose "Open full CodeAque" since the last restart. */
     public static boolean shouldRedirect(boolean bootOn, boolean awayThisSession) {
         return bootOn && !awayThisSession;
+    }
+
+    /** Apps allowed while locked: CodeAque, Moonlight (both builds), and the installer for CodeAque's own updates. */
+    public static String[] lockTaskPackages(String self) {
+        return new String[]{self, "com.limelight", "com.limelight.root",
+                "com.google.android.packageinstaller", "com.android.packageinstaller"};
+    }
+
+    public static String firstLine(String s) {
+        if (s == null) return "";
+        for (String l : s.split("\n")) { l = l.trim(); if (!l.isEmpty()) return l.length() > 120 ? l.substring(0, 120) : l; }
+        return "";
     }
 
     /** Pull "path" and "md5sum" out of Aptoide's getMeta JSON without a JSON library (plain-Java testable). */

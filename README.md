@@ -33,18 +33,27 @@ Pick a game from a wall of big covers, press **A** (or **Enter**), and it starts
 
 ## What's new in 0.10.87
 
-**The F-Zone on the Android launcher**: a calm, grown-up section laid out like Kids mode, made for Frances's KinHank K56. It has no screen-time limits and no PIN.
+**The F-Zone on the Android launcher**: a calm, grown-up GTA screen for Frances's KinHank K56. It has no screen-time limits.
 
-- **Three big tiles: GTA Story Mode, GTA Online and Cairo.** Each one opens Moonlight (`com.limelight`) through its shortcut trampoline with the PC name (default `DESKTOP-HHDDPSC`) and the Sunshine app name, so the stream goes straight into that app without Moonlight's menus.
-- **Get Games.** A **Get Aptoide** button downloads the official Aptoide APK (the `aptoide-web` store that aptoide.com serves), checks its MD5 and installs it. It tries a silent install with the K56's own `su` first. If that doesn't work, Android shows its one install prompt. Progress is shown on the button, and once Aptoide is installed the button opens it. The **Tomb Raider**, **GTA** and **Assassin's Creed** buttons open an Aptoide *search* for that name, so she picks from the results herself. There are no direct links to APKs, and paid games are bought normally.
-- **My Games.** Lists only the games she installs herself (apps marked as games). There are no preset games (no Roblox), and there's a search box.
-- **Start in The F-Zone** (Settings, or the F-Zone menu). CodeAque and Home open The F-Zone. To get back, Code holds the small gear at the top right (or long-presses Select) and picks **Open full CodeAque**, which lasts until CodeAque restarts. The same menu turns the start mode off, changes the PC name, or opens Moonlight for pairing.
+- **Splash.** About 2 s of a dark screen with a gold F-ZONE wordmark, then straight into the F-Zone.
+- **Two big tiles: GTA Story Mode and GTA Online.** Each one opens Moonlight (`com.limelight`, or `com.limelight.root`) through its shortcut trampoline with the PC name (default `DESKTOP-HHDDPSC`) and the Sunshine app name, so the stream goes straight into that game without Moonlight's menus.
+- **GTA only for now.** Cairo, Get Games (one-click Aptoide plus Aptoide searches) and a My Games grid are in the code but switched off, and nothing in the UI turns them on. Installed apps are never shown. Other games come in later updates that Code authorises.
+- **Settings > The F-Zone:** **Start in The F-Zone** (CodeAque and Home open it), and **Lock device to The F-Zone** (parent PIN). The lock makes CodeAque the Home app (with root: `cmd package set-home-activity`) and tries to make CodeAque the device owner with root (`dpm set-device-owner`). As device owner it uses a full lock-task kiosk: only CodeAque, Moonlight and the package installer can run, Home and Recents are disabled, and the status bar pull-down is blocked. Android refuses device owner while a Google account is on the device. In that case the F-Zone falls back to screen pinning, which is unpinned while Moonlight streams and pinned again when she comes back. Pinning is weaker: Back + Recents held together can unpin it.
+- **Code's exit:** hold the small gear at the top right (or long-press Select), then enter the parent PIN. The menu has **Open full CodeAque** (unlocks until the next restart), the lock and start toggles, the PC name, and Open Moonlight for pairing.
 
 The F-Zone tile is on Featured, on its own row on the default adult home, and in Settings. It never appears in Kids mode.
 
-**PC side** (`tools/fzone-rig/`): `Set up F-Zone streaming.bat` asks Windows for admin once. It then installs the official Sunshine (LizardByte v2026.914.233613 MSI, SHA-256 checked) and adds three Sunshine apps, keeping any apps that are already there. **GTA Story Mode** starts plain GTA V Enhanced, with no FiveM and any ScriptHook files moved to the existing `_gta_mod_backup`. **GTA Online** starts the same game with `-StraightIntoFreemode`. **Cairo** starts the Hoodlum Asylum server if it isn't already up, then `Auto-JoinGame.ps1` starts FiveM for GTAV Enhanced. The script also sets the Sunshine PC name to `DESKTOP-HHDDPSC`. After that, Moonlight needs pairing once (see `PAIRING.txt`).
+**PC side** (`tools/fzone-rig/`). `Set up F-Zone streaming.bat` is one click: Windows asks for admin once, then `Install-FZone.ps1` does the rest. Every download is SHA-256 checked:
 
-**Shared rig:** the stream is the rig's own screen. If Code is using the rig, Frances's stream shows his screen, and only one GTA can run at a time. Starting a GTA tile closes FiveM. The plan is for the rig to become her dedicated stream PC once Code's laptop arrives.
+- Official **Sunshine** (LizardByte v2026.914.233613 MSI).
+- **ViGEmBus** 1.22.0, so the K56's controls arrive as a virtual Xbox 360 pad.
+- **Virtual Display Driver** 26.12.3 (VirtualDrivers, installed with nefcon like the project's own silent-install script). This adds a hidden 1920x1080 second screen.
+- Sunshine set to stream **only that virtual screen** (`output_name` = its device id, found in Sunshine's display list). Input is **gamepad only** (`keyboard = disabled`, `mouse = disabled`), and Sunshine never changes the monitor layout (`dd_configuration_option = disabled`). The PC name is set to `DESKTOP-HHDDPSC`.
+- Two Sunshine apps (GTA only for now). Any apps already there are kept. **GTA Story Mode** starts plain GTA V Enhanced, with no FiveM and any ScriptHook files parked in the existing `_gta_mod_backup`. **GTA Online** starts the same game with `-StraightIntoFreemode`. `FZone-Cairo.ps1` (Hoodlum Asylum server, then FiveM for GTAV Enhanced) is ready but not added yet. Each launch script moves the game window, borderless, onto the virtual screen, so it doesn't open on Code's monitor. If the virtual screen is missing, the script refuses to start the game. GTA's `PauseOnFocusLoss` was already `0` in `settings.xml`.
+
+After that, Moonlight needs pairing once (see `PAIRING.txt`).
+
+**Shared rig limits:** this is one PC with one RX 580, and only one GTA can run at a time. Starting a GTA tile closes FiveM. The stream carries the PC's normal sound output, mixed with anything Code is playing. Windows sends a controller to the focused window, so if Code is clicking around on his own screen, GTA on the virtual screen may not react to her pad until it has focus again. Code's mouse can also wander onto the hidden screen if he moves it past the edge. The plan is for the rig to become her dedicated stream PC once Code's laptop arrives.
 
 The Android APK in this release is 0.10.87 (versionCode 185).
 

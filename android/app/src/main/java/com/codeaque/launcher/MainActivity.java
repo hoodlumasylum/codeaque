@@ -175,7 +175,6 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
 
     @Override protected void onResume() {
         super.onResume();
-        if (FZone.shouldRedirect(prefs.getBoolean(FZone.PREF_BOOT, false), FZoneActivity.away)) { openFZone(); return; }   // 0.10.87
         pausePlayClock();            // 0.10.37: stop counting when CodeAque is back
         if (!startupReady) return;   // 0.10.68: first resume waits until the splash/home has painted
         resumeHome();
@@ -186,6 +185,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         scanDreamcast();
         kidsDiff();
         lockResume();                 // 0.10.21
+        if (fzoneGo()) return;        // 0.10.87: The F-Zone is the start mode
         ensureHome();                 // 0.10.28: stop the Home chooser coming back after restarts
         UpdateOfferStore.apply(prefs, myVersion());
         maybeUpdateCheck();           // 0.10.25
@@ -1973,6 +1973,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             case "kidson": enterKids(); break;              // 0.10.26 / 0.10.54: one tap, no PIN, last-used profile
             case "fzone": openFZone(); break;                 // 0.10.87 The F-Zone
             case "fzoneboot": toggleFZoneBoot(); break;
+            case "fzonelock": askPin("Lock device to The F-Zone", this::fzoneLockOn); break;
             case "boxset": enterBoxSet(); break;             // 0.10.32: no PIN to leave
             case "boxsetboot": toggleBoxSetBoot(); break;
             case "lock": lockToggle(); break;              // 0.10.21
@@ -3016,10 +3017,21 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             prefs.edit().remove("parentSettings").remove(ScreenTime.PARENT_STORE_UNTIL).remove(ScreenTime.PARENT_UPDATE_UNTIL).apply();
     }
     // ---------- 0.10.87 The F-Zone (adult, calm; no screen time, no PIN) ----------
+    private boolean fzoneGo() {
+        if (!FZone.shouldRedirect(prefs.getBoolean(FZone.PREF_BOOT, false), FZoneActivity.away)) return false;
+        openFZone();
+        return true;
+    }
     private void openFZone() {
         FZoneActivity.away = false;
         startActivity(new Intent(this, FZoneActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         overridePendingTransition(0, 0);
+    }
+    /** Kiosk for a GTA-only handheld: start + lock in The F-Zone; FZoneActivity does root/home/lock task. */
+    private void fzoneLockOn() {
+        prefs.edit().putBoolean(FZone.PREF_BOOT, true).putBoolean(FZone.PREF_LOCK, true).putBoolean("kidsMode", false).putBoolean("alwaysKids", false).apply();
+        FZoneActivity.away = false;
+        startActivity(new Intent(this, FZoneActivity.class).setAction(FZoneActivity.ACTION_LOCK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
     private void toggleFZoneBoot() {
         boolean on = !prefs.getBoolean(FZone.PREF_BOOT, false);
