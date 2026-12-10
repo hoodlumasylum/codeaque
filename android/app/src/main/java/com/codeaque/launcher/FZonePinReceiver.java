@@ -16,10 +16,8 @@ public class FZonePinReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         if (i == null || !ACTION.equals(i.getAction())) return;
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            int uid = getSentFromUid();
-            if (uid != 2000 && uid != 0) { setResultCode(2); setResultData("Only adb (shell) can reset the PIN."); return; }
-        }
+        // The manifest requires android.permission.DUMP to send this broadcast, which only the adb shell (and root) holds.
+        // (getSentFromUid() is not reported for "am broadcast" on the K56, so no extra uid check here.)
         SharedPreferences p = c.getSharedPreferences("codeaque", Context.MODE_PRIVATE);
         p.edit().remove(PREF_HASH).putInt("fzoneAgeWrong", 0).remove("fzoneAgeWaitUntil").commit();
         setResultCode(0);

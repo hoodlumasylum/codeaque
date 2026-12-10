@@ -212,7 +212,17 @@ public class FZoneActivity extends Activity {
 
     void splashSurfaceReady(android.view.View layer, android.graphics.SurfaceTexture st, int w, int h) {
         if (splashLayer != layer) return;
-        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh);
+        int vw = 1280, vh = 720;
+        try {
+            android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever();
+            android.content.res.AssetFileDescriptor afd = getAssets().openFd("fzone/fzone-splash.mp4");
+            mr.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength()); afd.close();
+            vw = Integer.parseInt(mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            vh = Integer.parseInt(mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            mr.release();
+        } catch (Exception ignored) { }
+        // 0.10.91: fill the screen (centre-crop), no black bars
+        float s = Math.max(w / (float) vw, h / (float) vh);
         // find the TextureView holding this texture
         android.view.ViewGroup g = (android.view.ViewGroup) layer;
         for (int i = 0; i < g.getChildCount(); i++) {
