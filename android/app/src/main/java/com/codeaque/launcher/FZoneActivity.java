@@ -114,14 +114,12 @@ public class FZoneActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
-        try { if (vp != null) vp.release(); } catch (Exception ignored) { }
         try { if (ap != null) ap.release(); } catch (Exception ignored) { }
-        vp = null; ap = null;
+        ap = null;
     }
 
     // ---------- 0.10.88 game picker over Code's looping video ----------
-    private android.media.MediaPlayer vp, ap;
-    private android.view.Surface surface;
+    private android.media.MediaPlayer ap;
     private ImageView poster, loading;
     private final List<FZoneGlowTile> tiles = new ArrayList<>();
     private android.animation.ValueAnimator glowClock;
@@ -163,6 +161,7 @@ public class FZoneActivity extends Activity {
         } catch (Exception ignored) { }
     }
     private boolean launching;
+    private android.app.Dialog pinDialog;   // 0.10.92: open PIN keypad, closed by Back / B
     static volatile String lastState = "";   // for adb checks: "playing", "paused", "launch:<app>"
 
     // ---------- 0.10.89 F-Zone device mode: GTA splash (about 3 s, with the picker audio) before the picker ----------
@@ -276,20 +275,11 @@ public class FZoneActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         pickerRoot = root;
         root.setBackgroundColor(0xFF000000);
-        // 0.10.88: on screens wider than 16:9 the top-fitted art leaves bars at the sides; fill them
-        // with a blurred, darkened, stretched copy of the art (static image, no CPU cost).
-        ImageView backdrop = new ImageView(this);
-        backdrop.setImageResource(R.drawable.fzone_backdrop);
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
-        android.view.TextureView tv = new android.view.TextureView(this);
-        tv.setOpaque(false);
-        root.addView(tv, new FrameLayout.LayoutParams(-1, -1));
+        // 0.10.92: Code's new design as a static full-screen centre-crop background (edge to edge, no looping video).
         poster = new ImageView(this);
-        topFit(poster, PICKER_ART_SCALE);
-        poster.setImageResource(R.drawable.fzone_loading_story);
+        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        poster.setImageResource(R.drawable.fzone_picker_bg);
         root.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        tv.setSurfaceTextureListener(new FZoneSurface(this, tv));
 
         View shade = new View(this);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x99000000, 0x00000000}));
@@ -337,6 +327,7 @@ public class FZoneActivity extends Activity {
         loading.setVisibility(View.GONE);
         root.addView(loading, new FrameLayout.LayoutParams(-1, -1));
         if (first != null) { final View f = first; f.post(f::requestFocus); }
+        surfaceReady();   // 0.10.92: start the looping picker audio (no picker video any more)
         return root;
     }
 
@@ -429,12 +420,10 @@ public class FZoneActivity extends Activity {
 
     /** Wi-Fi quick panel (Android 10+), else the Wi-Fi settings page. Screen pinning blocks other apps, so release it first;
      *  onResume pins again when she is back. */
+    private FZoneWifiPicker wifiPicker;
     private void openWifi() {
-        if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
-        try { startActivity(new Intent(android.provider.Settings.Panel.ACTION_WIFI)); return; }
-        catch (Exception ignored) { }
-        try { startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)); }
-        catch (Exception e) { Toast.makeText(this, "Wi-Fi settings couldn't open.", Toast.LENGTH_LONG).show(); }
+        if (wifiPicker == null) wifiPicker = new FZoneWifiPicker(this);
+        wifiPicker.show();
     }
 
     private void smallMenu() {
@@ -562,34 +551,8 @@ public class FZoneActivity extends Activity {
         return super.onKeyUp(keyCode, ev);
     }
 
-    void surfaceReady(android.view.TextureView tv, android.graphics.SurfaceTexture st, int w, int h) {
-        // Fill the screen (centre-crop the 16:9 video).
-        // 0.10.88: fit the whole 16:9 art, anchored to the top, so no heads are ever cut off.
-        // Anything left over is below (black), where the icon tiles sit.
-        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh) * PICKER_ART_SCALE;   // 0.10.90
-        android.graphics.Matrix m = new android.graphics.Matrix();
-        m.setScale(vw * s / w, vh * s / h);
-        m.postTranslate((w - vw * s) / 2f, 0f);
-        tv.setTransform(m);
-        surface = new android.view.Surface(st);
-        try {
-            android.content.res.AssetFileDescriptor fd = getAssets().openFd(FZone.PICKER_VIDEO);
-            vp = new android.media.MediaPlayer();
-            vp.setAudioAttributes(new android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build());
-            vp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength()); fd.close();
-            vp.setSurface(surface);
-            vp.setVolume(0f, 0f);   // the sound is its own track (ap)
-            vp.setLooping(true);
-            vp.setOnInfoListener((mp, what, extra) -> {
-                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && poster != null)
-                    poster.animate().alpha(0f).setDuration(300).start();
-                return false;
-            });
-            vp.setOnPreparedListener(mp -> { if (!launching && hasWindowFocusOrResumed()) mp.start(); });
-            vp.prepareAsync();
-        } catch (Exception e) { vp = null; }
+    /** 0.10.92: the picker background is a static image; only the looping picker audio starts here. */
+    void surfaceReady() {
         try {
             android.content.res.AssetFileDescriptor fd = getAssets().openFd(FZone.PICKER_AUDIO);
             ap = new android.media.MediaPlayer();
@@ -608,14 +571,12 @@ public class FZoneActivity extends Activity {
 
     private void playMedia() {
         resumed = true;
-        try { if (vp != null && !vp.isPlaying()) vp.start(); } catch (Exception ignored) { }
         try { if (ap != null && !ap.isPlaying()) { ap.start(); lastState = "playing"; } } catch (Exception ignored) { }
-        android.util.Log.i("FZone", "resume picker audioPlaying=" + (ap != null && ap.isPlaying()) + " videoPlaying=" + (vp != null && vp.isPlaying()));
+        android.util.Log.i("FZone", "resume picker audioPlaying=" + (ap != null && ap.isPlaying()));
     }
 
     private void pauseMedia() {
         resumed = false;
-        try { if (vp != null && vp.isPlaying()) vp.pause(); } catch (Exception ignored) { }
         try { if (ap != null && ap.isPlaying()) ap.pause(); } catch (Exception ignored) { }
         if (!lastState.startsWith("launch")) lastState = "paused";
     }
@@ -753,8 +714,16 @@ public class FZoneActivity extends Activity {
             else if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9) n = keyCode - KeyEvent.KEYCODE_NUMPAD_0;
             if (n >= 0) { press.accept(n); return true; }
             if (keyCode == KeyEvent.KEYCODE_DEL) { press.accept(-1); return true; }
+            // 0.10.92: Back / controller B closes the PIN dialog without saving anything
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (dlg[0] != null) dlg[0].dismiss();
+                return true;
+            }
             return false;
         });
+        dlg[0].setCancelable(true);
+        pinDialog = dlg[0];
+        dlg[0].setOnDismissListener(dd -> { if (pinDialog == dd) pinDialog = null; });
         dlg[0].show();
         if (firstKey != null) { final Button fk = firstKey; fk.post(fk::requestFocus); }
     }
@@ -777,9 +746,20 @@ public class FZoneActivity extends Activity {
         if (has) immersive();
     }
 
+
     @Override public void onBackPressed() {
+        // 0.10.92: an open PIN dialog closes on Back (nothing saved); the picker itself still treats Back as "stay here" in boot mode.
+        if (closePinDialog()) return;
+        if (wifiPicker != null && wifiPicker.onBack()) return;   // 0.10.92: password panel first, then the Wi-Fi picker
         // In boot mode the F-Zone is home, so Back stays here.
         if (!prefs.getBoolean(FZone.PREF_BOOT, false)) super.onBackPressed();
+    }
+
+    private boolean closePinDialog() {
+        android.app.Dialog d = pinDialog;
+        if (d == null || !d.isShowing()) return false;
+        d.dismiss();
+        return true;
     }
 
     private void immersive() {
@@ -799,10 +779,6 @@ public class FZoneActivity extends Activity {
         }
     }
 
-    /** 0.10.90: the picker background video and its poster are drawn a little smaller (top-anchored, centred),
-     *  so the whole GTA V / ONLINE logo sits above the three tiles. Heads stay at the top. The blurred backdrop
-     *  fills the side gaps. 1.0 = full size (before 0.10.90). */
-    static final float PICKER_ART_SCALE = 0.86f;
 
     /** Top-aligned "fit": the whole picture is shown, centred sideways, touching the top. */
     static void topFit(ImageView iv) { topFit(iv, 1f); }
@@ -1500,7 +1476,27 @@ public class FZoneActivity extends Activity {
         finish();
     }
 
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        // 0.10.92: Back / controller B while the Wi-Fi picker is open: close the password panel first, then the picker.
+        // Caught here (before any focused key/button) so it works on every Back source.
+        int k = event.getKeyCode();
+        if ((k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B) && wifiPicker != null && wifiPicker.isShowing()) {
+            // Back under lock task arrives as a canceled ACTION_UP, so don't require !isCanceled().
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                android.util.Log.i("FZone", "wifi picker back key=" + k + " canceled=" + event.isCanceled());
+                wifiPicker.onBack();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // 0.10.92: controller B closes the Wi-Fi picker (password panel first) and returns to the F-Zone picker
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_B && wifiPicker != null && wifiPicker.isShowing()) {
+            if (event.getRepeatCount() == 0) wifiPicker.onBack();
+            return true;
+        }
         if (splashLayer != null && isSkipKey(keyCode)) { endSplash(); return true; }   // 0.10.90 skip splash
         if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) { event.startTracking(); return true; }
         if (isVolumeKey(keyCode)) { if (event.getRepeatCount() == 0) event.startTracking(); return true; }   // 0.10.91: short press = volume, hold = brightness
@@ -1512,16 +1508,6 @@ public class FZoneActivity extends Activity {
         if (isVolumeKey(keyCode)) { briStart(keyCode == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1); return true; }
         return super.onKeyLongPress(keyCode, event);
     }
-}
-
-/** Top-level (d8 34 dislikes some inner listener classes here). */
-final class FZoneSurface implements android.view.TextureView.SurfaceTextureListener {
-    private final FZoneActivity a; private final android.view.TextureView tv;
-    FZoneSurface(FZoneActivity a, android.view.TextureView tv) { this.a = a; this.tv = tv; }
-    @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { a.surfaceReady(tv, st, w, h); }
-    @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) { }
-    @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
-    @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) { }
 }
 
 /** Top-level (not inner) like KidsSearchWatch: d8 34 fails on an inner TextWatcher class here. */
@@ -1556,3 +1542,4 @@ final class FZoneSplashPrepared implements android.media.MediaPlayer.OnPreparedL
     FZoneSplashPrepared(FZoneActivity a, android.view.View layer) { this.a = a; this.layer = layer; }
     @Override public void onPrepared(android.media.MediaPlayer mp) { a.splashPrepared(layer, mp); }
 }
+

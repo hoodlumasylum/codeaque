@@ -947,6 +947,7 @@ public class HomeView extends View {
         if (prompt != null) prompt(c, W, H);
         if (kids && host.timeUpScreen()) timeUpPanel(c, W, H);
         updateReadyBar(c, W, H);
+        if (splash != null && skipSplashForFZone()) { splash = null; }
         if (splash != null && drawSplash(c, W, H)) { postInvalidateOnAnimation(); return; }
 
         boolean settling = moving || Math.abs(cat - catAnim) > 0.002f || Math.abs(focusTarget - scrollAnim) > 0.004f
@@ -1023,6 +1024,14 @@ public class HomeView extends View {
     }
 
     /** Returns false (and frees the picture) once the splash is over. Geometry is in the 1672x941 art's pixels. */
+    /** 0.10.92: on an F-Zone boot device (K56) the F-Zone video splash is the only start screen, so skip Code's Home splash. */
+    private boolean skipSplashForFZone() {
+        try {
+            android.content.SharedPreferences p = getContext().getSharedPreferences("codeaque", Context.MODE_PRIVATE);
+            return FZone.shouldRedirect(p.getBoolean(FZone.PREF_BOOT, false), FZoneActivity.away);
+        } catch (Exception e) { return false; }
+    }
+
     private boolean drawSplash(Canvas c, int W, int H) {
         long now = android.os.SystemClock.uptimeMillis();
         if (splashStart == 0) splashStart = now;

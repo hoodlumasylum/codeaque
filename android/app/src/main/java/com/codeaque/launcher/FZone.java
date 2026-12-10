@@ -38,7 +38,6 @@ public final class FZone {
             {"Cairo", "Cairo", "online"},
     };
     /** Assets: muted looping picker video (forward then reverse) and its own looping audio (starts 0.7 s in). */
-    public static final String PICKER_VIDEO = "fzone/picker-loop.mp4";
     public static final String PICKER_AUDIO = "fzone/picker-audio.m4a";
     /** The loading screen stays up this long before Moonlight takes over. */
     public static final long LOADING_MS = 1500;
