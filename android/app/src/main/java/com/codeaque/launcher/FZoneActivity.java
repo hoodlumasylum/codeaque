@@ -29,6 +29,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Button;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -209,7 +210,7 @@ public class FZoneActivity extends Activity {
         tv.setOpaque(false);
         root.addView(tv, new FrameLayout.LayoutParams(-1, -1));
         poster = new ImageView(this);
-        topFit(poster);
+        topFit(poster, PICKER_ART_SCALE);
         poster.setImageResource(R.drawable.fzone_loading_story);
         root.addView(poster, new FrameLayout.LayoutParams(-1, -1));
         tv.setSurfaceTextureListener(new FZoneSurface(this, tv));
@@ -229,16 +230,26 @@ public class FZoneActivity extends Activity {
             FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], p[0]);
             btn.setContentDescription(p[0]);
             final String app = p[1];
-            btn.setOnClickListener(v -> { feedback(v); launch(app); });
+            if (i == 2) btn.setOnClickListener(v -> { feedback(v); launch(app); });   // Cairo: kids edition, no PIN
+            else { btn.setAgeBadge(true); btn.setOnClickListener(v -> { feedback(v); askAgePin(app); }); }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            if (i > 0) lp.leftMargin = dp(18);
+            if (i > 0) lp.leftMargin = dp(14);
             row.addView(btn, lp);
             tiles.add(btn);
             if (first == null) first = btn;
         }
+        // 0.10.90: "GTA 6" coming-soon tile. Focusable like the others; selecting it only shows a message.
+        FZoneGlowTile soon = new FZoneGlowTile(this, "GTA 6", "GTA 6", true);
+        soon.setContentDescription("GTA 6, coming soon");
+        soon.setAgeBadge(true);
+        soon.setOnClickListener(v -> { feedback(v); Toast.makeText(this, "GTA 6 is coming soon.", Toast.LENGTH_SHORT).show(); });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        slp.leftMargin = dp(14);
+        row.addView(soon, slp);
+        tiles.add(soon);
         int tileH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
         FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-1, Math.max(dp(150), tileH), Gravity.BOTTOM);
-        rl.leftMargin = rl.rightMargin = dp(36); rl.bottomMargin = dp(14);
+        rl.leftMargin = rl.rightMargin = dp(24); rl.bottomMargin = dp(14);
         root.addView(row, rl);
 
         TextView gear = text("\u2699", 18, 0x66FFFFFF, false);
@@ -253,14 +264,66 @@ public class FZoneActivity extends Activity {
         loading.setVisibility(View.GONE);
         root.addView(loading, new FrameLayout.LayoutParams(-1, -1));
         if (first != null) { final View f = first; f.post(f::requestFocus); }
+        addBrightness(root);   // 0.10.90
         return root;
+    }
+
+    // ---------- 0.10.90 screen brightness (system-wide when WRITE_SETTINGS is granted, else this window only) ----------
+    static final String PREF_BRIGHTNESS = "fzoneBrightness";
+    private FZoneBrightness brightness;
+
+    private void addBrightness(FrameLayout root) {
+        brightness = new FZoneBrightness(this);
+        int saved = prefs.getInt(PREF_BRIGHTNESS, -1);
+        if (saved >= 0) brightness.setLevel(saved / 255f);
+        brightness.setListener((lvl, done) -> applyBrightness(lvl, done));
+        float side = getResources().getDisplayMetrics().widthPixels * (1f - PICKER_ART_SCALE) / 2f;
+        int w = Math.max(dp(40), Math.min(dp(64), Math.round(side - dp(12))));
+        int h = Math.round(getResources().getDisplayMetrics().heightPixels * 0.46f);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(w, h, Gravity.START | Gravity.TOP);
+        bl.leftMargin = Math.max(dp(4), Math.round((side - w) / 2f));
+        bl.topMargin = Math.round(getResources().getDisplayMetrics().heightPixels * 0.10f);
+        root.addView(brightness, bl);
+        if (!tiles.isEmpty()) {
+            if (brightness.getId() == View.NO_ID) brightness.setId(View.generateViewId());
+            if (tiles.get(0).getId() == View.NO_ID) tiles.get(0).setId(View.generateViewId());
+            tiles.get(0).setNextFocusLeftId(brightness.getId());
+            brightness.setNextFocusRightId(tiles.get(0).getId());
+        }
+        if (saved >= 0) applyBrightness(saved / 255f, false);
+    }
+
+    private boolean canWriteSystem() {
+        try { return Build.VERSION.SDK_INT < 23 || android.provider.Settings.System.canWrite(this); }
+        catch (Exception e) { return false; }
+    }
+
+    /** System brightness (all apps) when allowed; otherwise only this window. Never throws. */
+    private void applyBrightness(float level, boolean remember) {
+        level = FZoneBrightness.clamp(level);
+        int v = Math.max(1, Math.round(level * 255f));
+        boolean system = false;
+        if (canWriteSystem()) {
+            try {
+                android.content.ContentResolver cr = getContentResolver();
+                android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                system = android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, v);
+            } catch (Exception ignored) { system = false; }
+        }
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = system ? android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : level;
+            getWindow().setAttributes(lp);
+        } catch (Exception ignored) { }
+        if (remember) prefs.edit().putInt(PREF_BRIGHTNESS, v).apply();
     }
 
     void surfaceReady(android.view.TextureView tv, android.graphics.SurfaceTexture st, int w, int h) {
         // Fill the screen (centre-crop the 16:9 video).
         // 0.10.88: fit the whole 16:9 art, anchored to the top, so no heads are ever cut off.
         // Anything left over is below (black), where the icon tiles sit.
-        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh);
+        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh) * PICKER_ART_SCALE;   // 0.10.90
         android.graphics.Matrix m = new android.graphics.Matrix();
         m.setScale(vw * s / w, vh * s / h);
         m.postTranslate((w - vw * s) / 2f, 0f);
@@ -315,6 +378,112 @@ public class FZoneActivity extends Activity {
     }
 
     /** Tap: stop the sound, show the full-screen loading art, then hand over to Moonlight. */
+    // ---------- 0.10.90 age lock: GTA V Story and GTA Online need Code's 4-digit PIN (set over USB only) ----------
+    private void askAgePin(final String app) {
+        final String stored = prefs.getString(FZonePinReceiver.PREF_HASH, null);
+        if (stored == null) {
+            Toast.makeText(this, "Ask Code to set a PIN.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        long wait = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
+        if (wait > 0) {
+            Toast.makeText(this, "Too many tries. Please wait " + ((wait + 999) / 1000) + " s.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final StringBuilder entered = new StringBuilder();
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        int pad = dp(18);
+        box.setPadding(pad, dp(8), pad, pad);
+        final TextView dots = new TextView(this);
+        dots.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 34);
+        dots.setTextColor(0xFFFFE7B0);
+        dots.setGravity(Gravity.CENTER);
+        dots.setLetterSpacing(0.4f);
+        final TextView msg = new TextView(this);
+        msg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        msg.setTextColor(0xFFECE9E2);
+        msg.setGravity(Gravity.CENTER);
+        msg.setText("Enter the 4-digit PIN");
+        box.addView(dots);
+        box.addView(msg);
+        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            StringBuilder b = new StringBuilder();
+            for (int k = 0; k < 4; k++) b.append(k < entered.length() ? "\u25cf " : "\u25cb ");
+            dots.setText(b.toString().trim());
+        };
+        refresh[0].run();
+        final java.util.function.IntConsumer press = d -> {
+            long w = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
+            if (w > 0) { msg.setText("Too many tries. Please wait " + ((w + 999) / 1000) + " s."); return; }
+            if (d < 0) { if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1); refresh[0].run(); return; }
+            if (entered.length() >= 4) return;
+            entered.append(d);
+            refresh[0].run();
+            if (entered.length() < 4) return;
+            if (LockPin.check(entered.toString(), stored)) {
+                prefs.edit().putInt("fzoneAgeWrong", 0).remove("fzoneAgeWaitUntil").apply();
+                if (dlg[0] != null) dlg[0].dismiss();
+                launch(app);
+                return;
+            }
+            int wrong = prefs.getInt("fzoneAgeWrong", 0) + 1;
+            android.content.SharedPreferences.Editor ed = prefs.edit().putInt("fzoneAgeWrong", wrong);
+            if (wrong >= 5) ed.putLong("fzoneAgeWaitUntil", System.currentTimeMillis() + 30_000L).putInt("fzoneAgeWrong", 0);
+            ed.apply();
+            msg.setText(wrong >= 5 ? "That PIN isn't right. Please wait 30 s." : "That PIN isn't right. Try again.");
+            entered.setLength(0);
+            dots.postDelayed(refresh[0], 600);
+        };
+        android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(3);
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "\u232b", "0", "\u2715"};
+        Button firstKey = null;
+        for (String k : keys) {
+            Button b = new Button(this);
+            b.setText(k);
+            b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22);
+            b.setTextColor(0xFFECE9E2);
+            b.setAllCaps(false);
+            b.setFocusable(true);
+            android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+            GradientDrawable foc = new GradientDrawable(); foc.setColor(0xFF3A3020); foc.setCornerRadius(dp(12)); foc.setStroke(dp(2), 0xFFFFE7B0);
+            GradientDrawable nor = new GradientDrawable(); nor.setColor(0xFF1F2228); nor.setCornerRadius(dp(12)); nor.setStroke(dp(1), 0x66C9A86A);
+            bg.addState(new int[]{android.R.attr.state_focused}, foc);
+            bg.addState(new int[]{}, nor);
+            b.setBackground(bg);
+            android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams();
+            gp.width = dp(84); gp.height = dp(56);
+            gp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            if ("\u232b".equals(k)) b.setOnClickListener(v -> press.accept(-1));
+            else if ("\u2715".equals(k)) b.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); });
+            else { final int d = Integer.parseInt(k); b.setOnClickListener(v -> press.accept(d)); }
+            grid.addView(b, gp);
+            if (firstKey == null) firstKey = b;
+        }
+        android.widget.LinearLayout.LayoutParams gl = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        gl.topMargin = dp(8);
+        box.addView(grid, gl);
+        dlg[0] = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("18+  \u00b7  " + app)
+                .setView(box)
+                .create();
+        dlg[0].setOnKeyListener((d, keyCode, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int n = -1;
+            if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9) n = keyCode - KeyEvent.KEYCODE_0;
+            else if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9) n = keyCode - KeyEvent.KEYCODE_NUMPAD_0;
+            if (n >= 0) { press.accept(n); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DEL) { press.accept(-1); return true; }
+            return false;
+        });
+        dlg[0].show();
+        if (firstKey != null) { final Button fk = firstKey; fk.post(fk::requestFocus); }
+    }
+
     private void launch(String app) {
         if (launching) return;
         launching = true;
@@ -355,14 +524,21 @@ public class FZoneActivity extends Activity {
         }
     }
 
+    /** 0.10.90: the picker background video and its poster are drawn a little smaller (top-anchored, centred),
+     *  so the whole GTA V / ONLINE logo sits above the three tiles. Heads stay at the top. The blurred backdrop
+     *  fills the side gaps. 1.0 = full size (before 0.10.90). */
+    static final float PICKER_ART_SCALE = 0.86f;
+
     /** Top-aligned "fit": the whole picture is shown, centred sideways, touching the top. */
-    static void topFit(ImageView iv) {
+    static void topFit(ImageView iv) { topFit(iv, 1f); }
+
+    static void topFit(ImageView iv, final float artScale) {
         iv.setScaleType(ImageView.ScaleType.MATRIX);
         Runnable r = () -> {
             Drawable d = iv.getDrawable();
             if (d == null || iv.getWidth() == 0) return;
             float dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
-            float s = Math.min(iv.getWidth() / dw, iv.getHeight() / dh);
+            float s = Math.min(iv.getWidth() / dw, iv.getHeight() / dh) * artScale;   // 0.10.90
             android.graphics.Matrix m = new android.graphics.Matrix();
             m.setScale(s, s);
             m.postTranslate((iv.getWidth() - dw * s) / 2f, 0f);

@@ -31,6 +31,13 @@ Pick a game from a wall of big covers, press **A** (or **Enter**), and it starts
 
 (The screenshots use made-up demo games. With no games yet you get a friendly empty screen: `docs/screenshot-empty.png`.)
 
+## What's new in 0.10.90
+
+- **The whole GTA V logo is visible on the F-Zone picker.** On the K56 the three tiles covered the bottom of the background art's GTA V / ONLINE logo. The picker background video and its poster are now drawn at 86% size, anchored to the top and centred, so the logo (including the FIVE V badge and the ONLINE bar) sits above the tiles. The characters' heads stay at the top. The blurred backdrop fills the gaps at the sides. The boot splash and loading screens are unchanged.
+
+- **Screen brightness in the F-Zone.** A sun with a vertical level bar sits in the left side gap of the picker. Drag it with touch, or focus it with the controller (d-pad left from the first tile) and use d-pad up/down. It sets the system brightness (auto-brightness is switched off when you change it) and remembers the level. If Android hasn't allowed CodeAque to change system settings, it changes only the F-Zone window, so it never crashes. To allow system brightness over USB: `adb shell appops set com.codeaque.launcher WRITE_SETTINGS allow`.
+- **"GTA 6" tile** next to GTA V Story, GTA Online and Cairo, with a gold COMING SOON badge and a dimmed look. It can be focused with the controller; selecting it only shows "GTA 6 is coming soon." and launches nothing.
+
 ## What's new in 0.10.89
 
 - **F-Zone device mode.** When on, CodeAque (Home app and device owner) opens straight to a full-screen GTA splash (the story loading art, about 3 s, with the picker-loop audio) and then the F-Zone picker (GTA V Story, GTA Online, Cairo). It does this on every boot, every Home press and every return from a game. No Kids home, no other sections and no games list. Lock task stays on. It is on by default when `Build.MODEL` is `K56`. Turning it on or off needs the parent PIN: hold the gear (top right) in the F-Zone.

@@ -61,8 +61,10 @@ public class FZoneGlowTile extends FrameLayout {
         int pad = Math.round(10 * dp);
         col.setPadding(pad, pad, pad, Math.round(6 * dp));
         ImageView icon = new ImageView(c);
-        Drawable d = c.getDrawable(iconRes);
-        icon.setImageDrawable(d);
+        if (iconRes != 0) {
+            Drawable d = c.getDrawable(iconRes);
+            icon.setImageDrawable(d);
+        }
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         col.addView(icon, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
         TextView t = new TextView(c);
@@ -77,6 +79,70 @@ public class FZoneGlowTile extends FrameLayout {
         tl.topMargin = Math.round(4 * dp);
         col.addView(t, tl);
         addView(col, new LayoutParams(-1, -1));
+    }
+
+    // ---------- 0.10.90 "GTA 6 - COMING SOON" tile: drawn text logo (no art of Code's is used), dimmed ----------
+    private boolean comingSoon;
+    private final Paint six = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeText = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    public FZoneGlowTile(Context c, String bigText, String label, boolean comingSoon) {
+        this(c, 0, label);
+        this.comingSoon = comingSoon;
+        six.setColor(0xFFD9C08A);
+        six.setTextAlign(Paint.Align.CENTER);
+        six.setTypeface(android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD));
+        six.setShadowLayer(6 * dp, 0, 2 * dp, Color.BLACK);
+        badge.setColor(0xFFE0B050);
+        badgeText.setColor(0xFF14110A);
+        badgeText.setTextAlign(Paint.Align.CENTER);
+        badgeText.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        badgeText.setLetterSpacing(0.12f);
+        this.bigText = bigText;
+        setAlpha(0.78f);   // locked / dimmed look
+    }
+    private String bigText = "";
+
+    private void drawComingSoon(Canvas canvas) {
+        float w = rect.width(), h = rect.height();
+        // big "GTA 6"
+        six.setTextSize(Math.min(w * 0.30f, h * 0.34f));
+        Paint.FontMetrics fm = six.getFontMetrics();
+        float cy = rect.top + h * 0.40f - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(bigText, rect.centerX(), cy, six);
+        // gold "COMING SOON" badge
+        badgeText.setTextSize(Math.min(w * 0.085f, h * 0.075f));
+        String b = "COMING SOON";
+        float tw = badgeText.measureText(b);
+        Paint.FontMetrics bm = badgeText.getFontMetrics();
+        float bh = (bm.descent - bm.ascent);
+        float by = rect.top + h * 0.68f;
+        RectF br = new RectF(rect.centerX() - tw / 2 - 10 * dp, by - bh / 2 - 3 * dp, rect.centerX() + tw / 2 + 10 * dp, by + bh / 2 + 3 * dp);
+        canvas.drawRoundRect(br, 8 * dp, 8 * dp, badge);
+        canvas.drawText(b, rect.centerX(), by - (bm.ascent + bm.descent) / 2f, badgeText);
+    }
+
+    // 0.10.90 age lock: small red "18+" badge in the top-right corner of the tile.
+    private boolean ageBadge;
+    private final Paint ageFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ageText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    void setAgeBadge(boolean on) {
+        ageBadge = on;
+        ageFill.setColor(0xFFD32F2F);
+        ageText.setColor(Color.WHITE);
+        ageText.setTextAlign(Paint.Align.CENTER);
+        ageText.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        invalidate();
+    }
+    private void drawAgeBadge(Canvas canvas) {
+        float h = 26 * dp, w = 46 * dp;
+        float right = rect.right - 8 * dp, top = rect.top + 8 * dp;
+        RectF b = new RectF(right - w, top, right, top + h);
+        canvas.drawRoundRect(b, h / 2, h / 2, ageFill);
+        ageText.setTextSize(15 * dp);
+        Paint.FontMetrics fm = ageText.getFontMetrics();
+        canvas.drawText("18+", b.centerX(), b.centerY() - (fm.ascent + fm.descent) / 2f, ageText);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -104,7 +170,9 @@ public class FZoneGlowTile extends FrameLayout {
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         if (length <= 0) return;
+        if (comingSoon) drawComingSoon(canvas);
         canvas.drawRoundRect(rect, radius, radius, outline);
+        if (ageBadge) drawAgeBadge(canvas);
         // Soft outer glow of the whole outline, gently pulsing.
         glow.setStrokeWidth(stroke * (2.2f + 1.6f * pulse));
         glow.setAlpha((int) (40 + 50 * pulse));

@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="187" android:versionName="0.10.89">
+    android:versionCode="188" android:versionName="0.10.90">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 0.10.90 F-Zone brightness: system-wide SCREEN_BRIGHTNESS (granted over USB: appops set ... WRITE_SETTINGS allow) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- 0.10.54: Voice talk in Chat (asked at runtime, only while the mic button is on) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -118,6 +120,12 @@
         <receiver android:name=".AdminReceiver" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
             <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
+        <!-- 0.10.90 age lock: Code sets the 4-digit F-Zone PIN over USB only:
+             adb shell am broadcast, action com.codeaque.launcher.SET_PIN, string extra pin
+             android.permission.DUMP is held by the adb shell (and root), not by normal apps. -->
+        <receiver android:name=".FZonePinReceiver" android:exported="true" android:permission="android.permission.DUMP">
+            <intent-filter><action android:name="com.codeaque.launcher.SET_PIN" /></intent-filter>
         </receiver>
         <!-- Older adb command still works: dpm set-device-owner com.codeaque.launcher/.CodeAqueAdmin -->
         <receiver android:name=".CodeAqueAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
