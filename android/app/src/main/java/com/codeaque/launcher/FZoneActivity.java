@@ -115,11 +115,14 @@ public class FZoneActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         try { if (ap != null) ap.release(); } catch (Exception ignored) { }
-        ap = null;
+        try { if (vp != null) vp.release(); } catch (Exception ignored) { }
+        ap = null; vp = null;
     }
 
     // ---------- 0.10.88 game picker over Code's looping video ----------
     private android.media.MediaPlayer ap;
+    private android.media.MediaPlayer vp;                 // 0.10.93 looping muted picker background video
+    private android.view.TextureView pickerTv;
     private ImageView poster, loading;
     private final List<FZoneGlowTile> tiles = new ArrayList<>();
     private android.animation.ValueAnimator glowClock;
@@ -280,6 +283,12 @@ public class FZoneActivity extends Activity {
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         poster.setImageResource(R.drawable.fzone_picker_bg);
         root.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+        // 0.10.93: Code's animated design (the splash video) loops muted behind the tiles, full-screen centre-crop.
+        // The static poster underneath shows until the first video frame and if the video can't play.
+        pickerTv = new android.view.TextureView(this);
+        pickerTv.setOpaque(false);
+        root.addView(pickerTv, new FrameLayout.LayoutParams(-1, -1));
+        pickerTv.setSurfaceTextureListener(new FZonePickerSurface(this));
 
         View shade = new View(this);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x99000000, 0x00000000}));
@@ -551,6 +560,51 @@ public class FZoneActivity extends Activity {
         return super.onKeyUp(keyCode, ev);
     }
 
+    /** 0.10.93: start the looping, muted background video (the splash video file, already bundled). */
+    void pickerSurfaceReady(android.graphics.SurfaceTexture st) {
+        try { if (vp != null) vp.release(); } catch (Exception ignored) { }
+        vp = null;
+        try {
+            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+            android.content.res.AssetFileDescriptor fd = getAssets().openFd("fzone/fzone-splash.mp4");
+            mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength()); fd.close();
+            mp.setSurface(new android.view.Surface(st));
+            mp.setVolume(0f, 0f);
+            mp.setLooping(true);
+            mp.setOnPreparedListener(new FZonePickerPrepared(this));
+            mp.setOnErrorListener(new FZonePickerError(this));
+            mp.prepareAsync();
+            vp = mp;
+        } catch (Exception e) { android.util.Log.i("FZone", "picker video failed: " + e); vp = null; }
+    }
+
+    void pickerVideoPrepared(android.media.MediaPlayer mp) {
+        if (mp != vp) return;
+        fitPickerVideo();
+        if (!launching && resumed && splashLayer == null) try { mp.start(); } catch (Exception ignored) { }
+    }
+
+    void pickerVideoFailed() {
+        try { if (vp != null) vp.release(); } catch (Exception ignored) { }
+        vp = null;   // the static poster stays visible
+    }
+
+    /** Centre-crop the 16:9 video so it fills the screen edge to edge (same as the splash). */
+    private void fitPickerVideo() {
+        if (pickerTv == null || pickerTv.getWidth() == 0) return;
+        int vw = 1280, vh = 720;
+        try { if (vp != null && vp.getVideoWidth() > 0) { vw = vp.getVideoWidth(); vh = vp.getVideoHeight(); } } catch (Exception ignored) { }
+        float w = pickerTv.getWidth(), h = pickerTv.getHeight();
+        // 0.10.93: the first ~3.4 s of the video has a thin black strip on the left (6 px) and top (4 px).
+        // Zoom in slightly from the bottom-right anchor so those strips fall outside the screen; the right/bottom crop is ~1.5%.
+        final float cropL = 10f, cropT = 7f;   // video pixels, with margin
+        float s = Math.max(w / (vw - cropL), h / (vh - cropT));
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(vw * s / w, vh * s / h);
+        m.postTranslate(w - vw * s, h - vh * s);   // anchor bottom-right
+        pickerTv.setTransform(m);
+    }
+
     /** 0.10.92: the picker background is a static image; only the looping picker audio starts here. */
     void surfaceReady() {
         try {
@@ -572,12 +626,14 @@ public class FZoneActivity extends Activity {
     private void playMedia() {
         resumed = true;
         try { if (ap != null && !ap.isPlaying()) { ap.start(); lastState = "playing"; } } catch (Exception ignored) { }
+        try { if (vp != null && splashLayer == null && !vp.isPlaying()) vp.start(); } catch (Exception ignored) { }
         android.util.Log.i("FZone", "resume picker audioPlaying=" + (ap != null && ap.isPlaying()));
     }
 
     private void pauseMedia() {
         resumed = false;
         try { if (ap != null && ap.isPlaying()) ap.pause(); } catch (Exception ignored) { }
+        try { if (vp != null && vp.isPlaying()) vp.pause(); } catch (Exception ignored) { }
         if (!lastState.startsWith("launch")) lastState = "paused";
     }
 
@@ -1543,3 +1599,24 @@ final class FZoneSplashPrepared implements android.media.MediaPlayer.OnPreparedL
     @Override public void onPrepared(android.media.MediaPlayer mp) { a.splashPrepared(layer, mp); }
 }
 
+/** 0.10.93 picker background video surface (top-level: d8 34 fails on anonymous listener classes here). */
+final class FZonePickerSurface implements android.view.TextureView.SurfaceTextureListener {
+    private final FZoneActivity a;
+    FZonePickerSurface(FZoneActivity a) { this.a = a; }
+    @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { a.pickerSurfaceReady(st); }
+    @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) { }
+    @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
+    @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) { }
+}
+
+final class FZonePickerPrepared implements android.media.MediaPlayer.OnPreparedListener {
+    private final FZoneActivity a;
+    FZonePickerPrepared(FZoneActivity a) { this.a = a; }
+    @Override public void onPrepared(android.media.MediaPlayer mp) { a.pickerVideoPrepared(mp); }
+}
+
+final class FZonePickerError implements android.media.MediaPlayer.OnErrorListener {
+    private final FZoneActivity a;
+    FZonePickerError(FZoneActivity a) { this.a = a; }
+    @Override public boolean onError(android.media.MediaPlayer mp, int what, int extra) { a.pickerVideoFailed(); return true; }
+}
