@@ -55,6 +55,18 @@ public final class FZone {
     /** Moonlight's own extra names (AppView.NAME_EXTRA, Game.EXTRA_APP_NAME). */
     public static final String EXTRA_HOST_NAME = "Name";
     public static final String EXTRA_APP_NAME = "AppName";
+    /** 0.10.91: ShortcutTrampoline refuses an intent without the host UUID ("Connection Error"), and only picks the app from AppId. */
+    public static final String EXTRA_UUID = "UUID";
+    public static final String EXTRA_APP_ID = "AppId";
+    public static final String PREF_UUID = "fzoneUuid";
+    public static final String DEFAULT_UUID = "489457A1-7D2A-A30C-4B90-E487FF3AB209";
+    /** Fallback Moonlight/Sunshine app ids (from Moonlight's cached app list for this PC). */
+    public static String fallbackAppId(String sunshineApp) {
+        if ("GTA Story Mode".equals(sunshineApp)) return "1738970458";
+        if ("GTA Online".equals(sunshineApp)) return "1299937979";
+        if ("Cairo".equals(sunshineApp)) return "571878672";
+        return null;
+    }
 
     public static final String APTOIDE_PKG = "cm.aptoide.pt";
     /** Aptoide's public app-info service; the official "aptoide-web" store is what aptoide.com serves. */

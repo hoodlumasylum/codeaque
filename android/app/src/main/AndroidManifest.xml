@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="188" android:versionName="0.10.90">
+    android:versionCode="189" android:versionName="0.10.91">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- 0.10.91 F-Zone Wi-Fi chip: Android only shows the network name with location permission -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Settings > Update: install the new CodeAque APK (Android shows its own prompt first) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 0.10.37 Screen time / Strict mode: keep a timer while a game is open, optionally bring Kids home back -->
@@ -122,10 +124,10 @@
             <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
         </receiver>
         <!-- 0.10.90 age lock: Code sets the 4-digit F-Zone PIN over USB only:
-             adb shell am broadcast, action com.codeaque.launcher.SET_PIN, string extra pin
+             adb shell am broadcast, action com.codeaque.launcher.RESET_PIN (clears the PIN)
              android.permission.DUMP is held by the adb shell (and root), not by normal apps. -->
         <receiver android:name=".FZonePinReceiver" android:exported="true" android:permission="android.permission.DUMP">
-            <intent-filter><action android:name="com.codeaque.launcher.SET_PIN" /></intent-filter>
+            <intent-filter><action android:name="com.codeaque.launcher.RESET_PIN" /></intent-filter>
         </receiver>
         <!-- Older adb command still works: dpm set-device-owner com.codeaque.launcher/.CodeAqueAdmin -->
         <receiver android:name=".CodeAqueAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">

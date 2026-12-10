@@ -100,10 +100,14 @@ public class FZoneActivity extends Activity {
         launching = false;
         playMedia();
         startGlow();
+        uiH.removeCallbacks(wifiPoll); updateWifi(); uiH.postDelayed(wifiPoll, 3000);
+        lookupMoonlight();
     }
 
     @Override protected void onPause() {
         super.onPause();
+        uiH.removeCallbacks(wifiPoll);
+        if (briHold) briStop();
         pauseMedia();
         stopGlow();
     }
@@ -168,32 +172,94 @@ public class FZoneActivity extends Activity {
     private boolean deviceMode() {
         return FZone.deviceMode(prefs.contains(FZone.PREF_DEVICE), prefs.getBoolean(FZone.PREF_DEVICE, false), Build.MODEL);
     }
+    private android.media.MediaPlayer splashMp;
+    private final Runnable splashSafety = () -> endSplash();
+
+    /** 0.10.90: Code's splash video (10 s, with its own sound), full screen, aspect kept (black letterbox if needed).
+     *  Skip with a tap or A / B / Start. Picker music is paused while it plays. */
     private void showSplash() {
+        android.util.Log.i("FZone", "showSplash pickerRoot=" + (pickerRoot != null));
         if (pickerRoot == null) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (splashLayer != null && now - lastSplash < 1500) return;   // one splash per entry, not two
         lastSplash = now;
-        if (splashLayer != null) { splashLayer.animate().cancel(); pickerRoot.removeView(splashLayer); }
-        FrameLayout layer = new FrameLayout(this);
-        layer.setClickable(true);   // taps do nothing while the splash is up
-        ImageView bd = new ImageView(this);
-        bd.setImageResource(R.drawable.fzone_backdrop);
-        bd.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        layer.addView(bd, new FrameLayout.LayoutParams(-1, -1));
-        ImageView art = new ImageView(this);
-        topFit(art);
-        art.setImageResource(R.drawable.fzone_loading_story);
-        layer.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        if (splashLayer != null) endSplash();
+        final FrameLayout layer = new FrameLayout(this);
+        layer.setBackgroundColor(0xFF000000);
+        layer.setClickable(true);
+        layer.setFocusable(true);
+        layer.setOnClickListener(v -> endSplash());
+        layer.setOnKeyListener((v, keyCode, ev) -> {
+            if (isSkipKey(keyCode)) { if (ev.getAction() == KeyEvent.ACTION_DOWN) endSplash(); return true; }
+            return false;
+        });
+        final android.view.TextureView tv = new android.view.TextureView(this);
+        tv.setOpaque(false);
+        layer.addView(tv, new FrameLayout.LayoutParams(-1, -1));
         pickerRoot.addView(layer, new FrameLayout.LayoutParams(-1, -1));
         splashLayer = layer;
-        playMedia();   // the picker-loop audio plays under the splash
-        layer.postDelayed(() -> {
-            if (splashLayer != layer) return;
-            layer.animate().alpha(0f).setDuration(350).withEndAction(() -> {
-                if (layer.getParent() == pickerRoot) pickerRoot.removeView(layer);
-                if (splashLayer == layer) splashLayer = null;
-            }).start();
-        }, FZone.DEVICE_SPLASH_MS);
+        pauseMedia();
+        tv.setSurfaceTextureListener(new FZoneSplashSurface(this, layer));
+        layer.post(layer::requestFocus);
+        layer.removeCallbacks(splashSafety);
+        layer.postDelayed(splashSafety, 13000);   // safety: never stay on the splash if the video fails
+    }
+
+    void splashPrepared(android.view.View layer, android.media.MediaPlayer mp) {
+        android.util.Log.i("FZone", "splash prepared, current=" + (splashLayer == layer) + " launching=" + launching);
+        if (splashLayer == layer && !launching) try { mp.start(); } catch (Exception ignored) { }
+    }
+
+    void splashSurfaceReady(android.view.View layer, android.graphics.SurfaceTexture st, int w, int h) {
+        if (splashLayer != layer) return;
+        float vw = 1280f, vh = 720f, s = Math.min(w / vw, h / vh);
+        // find the TextureView holding this texture
+        android.view.ViewGroup g = (android.view.ViewGroup) layer;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            android.view.View c = g.getChildAt(i);
+            if (c instanceof android.view.TextureView) {
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.setScale(vw * s / w, vh * s / h);
+                m.postTranslate((w - vw * s) / 2f, (h - vh * s) / 2f);
+                ((android.view.TextureView) c).setTransform(m);
+            }
+        }
+        try {
+            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+            mp.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build());
+            android.content.res.AssetFileDescriptor fd = getAssets().openFd("fzone/fzone-splash.mp4");
+            mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength()); fd.close();
+            mp.setSurface(new android.view.Surface(st));
+            mp.setLooping(false);
+            mp.setOnCompletionListener(new FZoneSplashDone(this));
+            mp.setOnErrorListener(new FZoneSplashError(this));
+            mp.setOnPreparedListener(new FZoneSplashPrepared(this, layer));
+            mp.prepareAsync();
+            splashMp = mp;
+        } catch (Exception e) { android.util.Log.i("FZone", "splash start failed: " + e); endSplash(); }
+    }
+
+    static boolean isSkipKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_BUTTON_B
+                || keyCode == KeyEvent.KEYCODE_BUTTON_START || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER;
+    }
+
+    void endSplash() {
+        android.util.Log.i("FZone", "endSplash layer=" + (splashLayer != null));
+        final View layer = splashLayer;
+        splashLayer = null;
+        try { if (splashMp != null) { splashMp.setOnCompletionListener(null); splashMp.release(); } } catch (Exception ignored) { }
+        splashMp = null;
+        if (layer == null) return;
+        layer.removeCallbacks(splashSafety);
+        layer.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+            if (layer.getParent() == pickerRoot) pickerRoot.removeView(layer);
+            if (!launching) playMedia();
+            if (!tiles.isEmpty()) tiles.get(0).requestFocus();
+        }).start();
     }
 
     private View picker() {
@@ -252,10 +318,7 @@ public class FZoneActivity extends Activity {
         rl.leftMargin = rl.rightMargin = dp(24); rl.bottomMargin = dp(14);
         root.addView(row, rl);
 
-        TextView gear = text("\u2699", 18, 0x66FFFFFF, false);
-        gear.setPadding(dp(16), dp(12), dp(16), dp(12));
-        gear.setOnLongClickListener(v -> { menu(); return true; });
-        root.addView(gear, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+        addTopBar(root);
 
         loading = new ImageView(this);
         topFit(loading);
@@ -264,43 +327,146 @@ public class FZoneActivity extends Activity {
         loading.setVisibility(View.GONE);
         root.addView(loading, new FrameLayout.LayoutParams(-1, -1));
         if (first != null) { final View f = first; f.post(f::requestFocus); }
-        addBrightness(root);   // 0.10.90
         return root;
     }
 
-    // ---------- 0.10.90 screen brightness (system-wide when WRITE_SETTINGS is granted, else this window only) ----------
-    static final String PREF_BRIGHTNESS = "fzoneBrightness";
-    private FZoneBrightness brightness;
+    // ---------- 0.10.91 top-right: Wi-Fi chip (network + signal), settings gear, and an offline banner ----------
+    private TextView wifiChip, offlineBanner;
+    private final Runnable wifiPoll = () -> wifiTick();
+    private void wifiTick() { updateWifi(); uiH.postDelayed(wifiPoll, 3000); }
 
-    private void addBrightness(FrameLayout root) {
-        brightness = new FZoneBrightness(this);
-        int saved = prefs.getInt(PREF_BRIGHTNESS, -1);
-        if (saved >= 0) brightness.setLevel(saved / 255f);
-        brightness.setListener((lvl, done) -> applyBrightness(lvl, done));
-        float side = getResources().getDisplayMetrics().widthPixels * (1f - PICKER_ART_SCALE) / 2f;
-        int w = Math.max(dp(40), Math.min(dp(64), Math.round(side - dp(12))));
-        int h = Math.round(getResources().getDisplayMetrics().heightPixels * 0.46f);
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(w, h, Gravity.START | Gravity.TOP);
-        bl.leftMargin = Math.max(dp(4), Math.round((side - w) / 2f));
-        bl.topMargin = Math.round(getResources().getDisplayMetrics().heightPixels * 0.10f);
-        root.addView(brightness, bl);
-        if (!tiles.isEmpty()) {
-            if (brightness.getId() == View.NO_ID) brightness.setId(View.generateViewId());
-            if (tiles.get(0).getId() == View.NO_ID) tiles.get(0).setId(View.generateViewId());
-            tiles.get(0).setNextFocusLeftId(brightness.getId());
-            brightness.setNextFocusRightId(tiles.get(0).getId());
-        }
-        if (saved >= 0) applyBrightness(saved / 255f, false);
+    private void addTopBar(FrameLayout root) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        wifiChip = text("Wi-Fi", 13, 0xCCFFFFFF, false);
+        wifiChip.setPadding(dp(14), dp(8), dp(14), dp(8));
+        wifiChip.setFocusable(true);
+        wifiChip.setClickable(true);
+        wifiChip.setContentDescription("Wi-Fi");
+        wifiChip.setBackground(chipBg(false));
+        wifiChip.setOnFocusChangeListener((x, f) -> x.setBackground(chipBg(f)));
+        wifiChip.setOnClickListener(v -> { feedback(v); openWifi(); });
+        bar.addView(wifiChip);
+        TextView gear = text("\u2699", 18, 0xAAFFFFFF, false);
+        gear.setPadding(dp(14), dp(8), dp(14), dp(8));
+        gear.setFocusable(true);
+        gear.setClickable(true);
+        gear.setContentDescription("Settings");
+        gear.setBackground(chipBg(false));
+        gear.setOnFocusChangeListener((x, f) -> x.setBackground(chipBg(f)));
+        gear.setOnClickListener(v -> { feedback(v); smallMenu(); });
+        gear.setOnLongClickListener(v -> { menu(); return true; });   // Code's hidden menu
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+        gp.leftMargin = dp(8);
+        bar.addView(gear, gp);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        bl.topMargin = dp(8); bl.rightMargin = dp(10);
+        root.addView(bar, bl);
+
+        offlineBanner = text("No WiFi \u2013 tap to connect", 15, 0xFFFFE7B0, false);
+        offlineBanner.setGravity(Gravity.CENTER);
+        offlineBanner.setPadding(dp(22), dp(10), dp(22), dp(10));
+        offlineBanner.setBackground(box(0xE60D0E11, GOLD, dp(18)));
+        offlineBanner.setFocusable(true);
+        offlineBanner.setClickable(true);
+        offlineBanner.setVisibility(View.GONE);
+        offlineBanner.setOnClickListener(v -> { feedback(v); openWifi(); });
+        FrameLayout.LayoutParams ol = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        ol.topMargin = dp(12);
+        root.addView(offlineBanner, ol);
+        updateWifi();
     }
+
+    private GradientDrawable chipBg(boolean focused) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(focused ? 0xCC3A3020 : 0x66000000);
+        g.setCornerRadius(dp(16));
+        g.setStroke(dp(focused ? 2 : 1), focused ? 0xFFFFE7B0 : 0x44FFFFFF);
+        return g;
+    }
+
+    /** Wi-Fi state: -1 offline, otherwise signal level 0..4 on Wi-Fi (5 = connected over something else). */
+    private void updateWifi() {
+        if (wifiChip == null) return;
+        boolean online = false, onWifi = false;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            online = nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            onWifi = nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Exception ignored) { }
+        String label = "Wi-Fi";
+        if (online) {
+            String ssid = null; int lvl = -1;
+            try {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                android.net.wifi.WifiInfo wi = wm.getConnectionInfo();
+                if (wi != null && onWifi) {
+                    ssid = wi.getSSID();
+                    if (ssid != null) { ssid = ssid.replace("\"", ""); if (ssid.contains("unknown ssid")) ssid = null; }
+                    lvl = android.net.wifi.WifiManager.calculateSignalLevel(wi.getRssi(), 5);
+                }
+            } catch (Exception ignored) { }
+            String bars = lvl < 0 ? "" : ("\u2582\u2584\u2586\u2588".substring(0, Math.max(1, Math.min(4, lvl)))) + "  ";
+            label = bars + (ssid != null ? ssid : (onWifi ? "Wi-Fi connected" : "Online"));
+        } else label = "Wi-Fi  \u00b7  not connected";
+        wifiChip.setText(label);
+        wifiChip.setContentDescription("Wi-Fi: " + label);
+        offlineBanner.setVisibility(online ? View.GONE : View.VISIBLE);
+    }
+
+    /** Wi-Fi quick panel (Android 10+), else the Wi-Fi settings page. Screen pinning blocks other apps, so release it first;
+     *  onResume pins again when she is back. */
+    private void openWifi() {
+        if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
+        try { startActivity(new Intent(android.provider.Settings.Panel.ACTION_WIFI)); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)); }
+        catch (Exception e) { Toast.makeText(this, "Wi-Fi settings couldn't open.", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void smallMenu() {
+        final String[] items = {"Change 18+ PIN", "Wi-Fi"};
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Settings")
+                .setItems(items, (d, which) -> { if (which == 0) changePin(); else openWifi(); })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ---------- 0.10.91 screen brightness: hold the volume keys while F-Zone is in front ----------
+    static final String PREF_BRIGHTNESS = "fzoneBrightness";
+    private final android.os.Handler uiH = new android.os.Handler(android.os.Looper.getMainLooper());
+    private float briLevel = 0.5f;
+    private int briDir;
+    private boolean briHold;
+    private long briStarted;
+    private TextView briOverlay;
+    private final Runnable briTick = () -> briStep();
+    private final Runnable briHide = () -> briFade();
+
+    static float clampBri(float v) { return v < 0.02f ? 0.02f : (v > 1f ? 1f : v); }
 
     private boolean canWriteSystem() {
         try { return Build.VERSION.SDK_INT < 23 || android.provider.Settings.System.canWrite(this); }
         catch (Exception e) { return false; }
     }
 
-    /** System brightness (all apps) when allowed; otherwise only this window. Never throws. */
+    private float readBrightness() {
+        try {
+            int v = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS);
+            return clampBri(v / 255f);
+        } catch (Exception e) {
+            int saved = prefs.getInt(PREF_BRIGHTNESS, -1);
+            return saved >= 0 ? clampBri(saved / 255f) : 0.5f;
+        }
+    }
+
+    /** System brightness (all apps) when WRITE_SETTINGS is granted; otherwise only this window. Never throws. */
     private void applyBrightness(float level, boolean remember) {
-        level = FZoneBrightness.clamp(level);
+        level = clampBri(level);
         int v = Math.max(1, Math.round(level * 255f));
         boolean system = false;
         if (canWriteSystem()) {
@@ -317,6 +483,73 @@ public class FZoneActivity extends Activity {
             getWindow().setAttributes(lp);
         } catch (Exception ignored) { }
         if (remember) prefs.edit().putInt(PREF_BRIGHTNESS, v).apply();
+        android.util.Log.i("FZone", "brightness " + v + " system=" + system);
+    }
+
+    private void briStart(int dir) {
+        if (briHold) return;
+        briHold = true; briDir = dir; briStarted = android.os.SystemClock.uptimeMillis();
+        briLevel = readBrightness();
+        uiH.removeCallbacks(briHide);
+        briStep();
+    }
+
+    private void briStep() {
+        if (!briHold) return;
+        briLevel = clampBri(briLevel + briDir * 0.012f);
+        applyBrightness(briLevel, false);
+        showBriOverlay();
+        if (android.os.SystemClock.uptimeMillis() - briStarted > 8000) { briStop(); return; }   // safety if a key-up is lost
+        uiH.postDelayed(briTick, 30);
+    }
+
+    private void briStop() {
+        if (!briHold) return;
+        briHold = false;
+        uiH.removeCallbacks(briTick);
+        applyBrightness(briLevel, true);
+        uiH.removeCallbacks(briHide);
+        uiH.postDelayed(briHide, 1500);
+    }
+
+    private void showBriOverlay() {
+        if (pickerRoot == null) return;
+        if (briOverlay == null) {
+            briOverlay = text("", 20, 0xFFFFE7B0, false);
+            briOverlay.setGravity(Gravity.CENTER);
+            briOverlay.setPadding(dp(22), dp(12), dp(22), dp(12));
+            briOverlay.setBackground(box(0xCC0D0E11, GOLD, dp(18)));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(36);
+            pickerRoot.addView(briOverlay, lp);
+        }
+        briOverlay.setText("\u2600  " + Math.round(briLevel * 100f) + "%");
+        briOverlay.animate().cancel();
+        briOverlay.setAlpha(1f);
+        briOverlay.setVisibility(View.VISIBLE);
+        briOverlay.bringToFront();
+    }
+
+    private void briFade() {
+        if (briOverlay == null) return;
+        briOverlay.animate().alpha(0f).setDuration(350).start();
+    }
+
+    private static boolean isVolumeKey(int k) { return k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN; }
+
+    @Override public boolean onKeyUp(int keyCode, KeyEvent ev) {
+        if (isVolumeKey(keyCode)) {
+            if (briHold) { briStop(); return true; }
+            if (!ev.isCanceled()) {
+                try {
+                    ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                            keyCode == KeyEvent.KEYCODE_VOLUME_UP ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER,
+                            android.media.AudioManager.FLAG_SHOW_UI);
+                } catch (Exception ignored) { }
+            }
+            return true;
+        }
+        return super.onKeyUp(keyCode, ev);
     }
 
     void surfaceReady(android.view.TextureView tv, android.graphics.SurfaceTexture st, int w, int h) {
@@ -377,20 +610,56 @@ public class FZoneActivity extends Activity {
         if (!lastState.startsWith("launch")) lastState = "paused";
     }
 
-    /** Tap: stop the sound, show the full-screen loading art, then hand over to Moonlight. */
-    // ---------- 0.10.90 age lock: GTA V Story and GTA Online need Code's 4-digit PIN (set over USB only) ----------
+    // ---------- 0.10.91 age lock: PIN is created on the device (enter + confirm), then asked on every 18+ launch ----------
     private void askAgePin(final String app) {
+        final Runnable go = () -> launch(app);
+        if (prefs.getString(FZonePinReceiver.PREF_HASH, null) == null) createPin(go);
+        else verifyPin("18+  \u00b7  " + app, go);
+    }
+
+    private void createPin(final Runnable done) {
+        final String[] first = {null};
+        keypad("Create a 4-digit PIN", "Choose a PIN for the 18+ games", pin -> {
+            if (first[0] == null) { first[0] = pin; return ">Enter it again to confirm"; }
+            if (!first[0].equals(pin)) { first[0] = null; return "!The two PINs didn't match. Start again.|Choose a PIN for the 18+ games"; }
+            prefs.edit().putString(FZonePinReceiver.PREF_HASH, LockPin.newHash(pin)).putInt("fzoneAgeWrong", 0).remove("fzoneAgeWaitUntil").commit();
+            Toast.makeText(this, "PIN saved.", Toast.LENGTH_SHORT).show();
+            if (done != null) uiH.post(done);
+            return null;
+        });
+    }
+
+    private void verifyPin(String title, final Runnable ok) {
         final String stored = prefs.getString(FZonePinReceiver.PREF_HASH, null);
-        if (stored == null) {
-            Toast.makeText(this, "Ask Code to set a PIN.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        long wait = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
-        if (wait > 0) {
-            Toast.makeText(this, "Too many tries. Please wait " + ((wait + 999) / 1000) + " s.", Toast.LENGTH_LONG).show();
-            return;
-        }
+        if (stored == null) { createPin(ok); return; }
+        long wait0 = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
+        if (wait0 > 0) { Toast.makeText(this, "Too many tries. Please wait " + ((wait0 + 999) / 1000) + " s.", Toast.LENGTH_LONG).show(); return; }
+        keypad(title, "Enter the 4-digit PIN", pin -> {
+            long w = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
+            if (w > 0) return "Too many tries. Please wait " + ((w + 999) / 1000) + " s.";
+            if (LockPin.check(pin, stored)) {
+                prefs.edit().putInt("fzoneAgeWrong", 0).remove("fzoneAgeWaitUntil").apply();
+                if (ok != null) uiH.post(ok);
+                return null;
+            }
+            int wrong = prefs.getInt("fzoneAgeWrong", 0) + 1;
+            android.content.SharedPreferences.Editor ed = prefs.edit().putInt("fzoneAgeWrong", wrong);
+            if (wrong >= 5) ed.putLong("fzoneAgeWaitUntil", System.currentTimeMillis() + 30_000L).putInt("fzoneAgeWrong", 0);
+            ed.apply();
+            return wrong >= 5 ? "That PIN isn't right. Please wait 30 s." : "That PIN isn't right. Try again.";
+        });
+    }
+
+    private void changePin() {
+        if (prefs.getString(FZonePinReceiver.PREF_HASH, null) == null) { createPin(null); return; }
+        verifyPin("Change PIN", () -> createPin(null));
+    }
+
+    /** On-screen keypad (d-pad + A, or touch). onDone gets the 4 digits and returns: null = close; ">text" = new prompt;
+     *  "!error|prompt" = show error then prompt; any other text = show as an error, clear the digits. */
+    private void keypad(String title, String prompt, final java.util.function.Function<String, String> onDone) {
         final StringBuilder entered = new StringBuilder();
+        final String[] cur = {prompt};
         final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -405,38 +674,33 @@ public class FZoneActivity extends Activity {
         msg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
         msg.setTextColor(0xFFECE9E2);
         msg.setGravity(Gravity.CENTER);
-        msg.setText("Enter the 4-digit PIN");
+        msg.setText(prompt);
         box.addView(dots);
         box.addView(msg);
         final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
-        final Runnable[] refresh = new Runnable[1];
-        refresh[0] = () -> {
+        final Runnable refresh = () -> {
             StringBuilder b = new StringBuilder();
             for (int k = 0; k < 4; k++) b.append(k < entered.length() ? "\u25cf " : "\u25cb ");
             dots.setText(b.toString().trim());
         };
-        refresh[0].run();
+        refresh.run();
         final java.util.function.IntConsumer press = d -> {
-            long w = prefs.getLong("fzoneAgeWaitUntil", 0) - System.currentTimeMillis();
-            if (w > 0) { msg.setText("Too many tries. Please wait " + ((w + 999) / 1000) + " s."); return; }
-            if (d < 0) { if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1); refresh[0].run(); return; }
+            if (d < 0) { if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1); refresh.run(); return; }
             if (entered.length() >= 4) return;
             entered.append(d);
-            refresh[0].run();
+            refresh.run();
             if (entered.length() < 4) return;
-            if (LockPin.check(entered.toString(), stored)) {
-                prefs.edit().putInt("fzoneAgeWrong", 0).remove("fzoneAgeWaitUntil").apply();
-                if (dlg[0] != null) dlg[0].dismiss();
-                launch(app);
-                return;
-            }
-            int wrong = prefs.getInt("fzoneAgeWrong", 0) + 1;
-            android.content.SharedPreferences.Editor ed = prefs.edit().putInt("fzoneAgeWrong", wrong);
-            if (wrong >= 5) ed.putLong("fzoneAgeWaitUntil", System.currentTimeMillis() + 30_000L).putInt("fzoneAgeWrong", 0);
-            ed.apply();
-            msg.setText(wrong >= 5 ? "That PIN isn't right. Please wait 30 s." : "That PIN isn't right. Try again.");
+            String r = onDone.apply(entered.toString());
+            if (r == null) { if (dlg[0] != null) dlg[0].dismiss(); return; }
             entered.setLength(0);
-            dots.postDelayed(refresh[0], 600);
+            if (r.startsWith(">")) { cur[0] = r.substring(1); msg.setText(cur[0]); dots.postDelayed(refresh, 250); return; }
+            String err = r, next = null;
+            if (r.startsWith("!")) { int bar = r.indexOf('|'); err = r.substring(1, bar); next = r.substring(bar + 1); }
+            if (next != null) cur[0] = next;
+            msg.setText(err);
+            dots.postDelayed(refresh, 600);
+            final String back = cur[0];
+            msg.postDelayed(() -> msg.setText(back), 2200);
         };
         android.widget.GridLayout grid = new android.widget.GridLayout(this);
         grid.setColumnCount(3);
@@ -455,6 +719,7 @@ public class FZoneActivity extends Activity {
             bg.addState(new int[]{android.R.attr.state_focused}, foc);
             bg.addState(new int[]{}, nor);
             b.setBackground(bg);
+            b.setContentDescription("\u232b".equals(k) ? "delete" : ("\u2715".equals(k) ? "cancel" : k));
             android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams();
             gp.width = dp(84); gp.height = dp(56);
             gp.setMargins(dp(5), dp(5), dp(5), dp(5));
@@ -468,7 +733,7 @@ public class FZoneActivity extends Activity {
         gl.topMargin = dp(8);
         box.addView(grid, gl);
         dlg[0] = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("18+  \u00b7  " + app)
+                .setTitle(title)
                 .setView(box)
                 .create();
         dlg[0].setOnKeyListener((d, keyCode, ev) -> {
@@ -727,6 +992,39 @@ public class FZoneActivity extends Activity {
         return t;
     }
 
+    // ---------- 0.10.91 find the paired PC's UUID and the app ids in Moonlight's own data (needs root; fallbacks otherwise) ----------
+    private volatile boolean lookedUp;
+    private void lookupMoonlight() {
+        if (lookedUp) return;
+        lookedUp = true;
+        final String host = prefs.getString(FZone.PREF_HOST, FZone.DEFAULT_HOST);
+        new Thread(() -> {
+            try {
+                java.io.File db = new java.io.File(getCacheDir(), "c4.db");
+                String r = suRun("cat /data/data/com.limelight/databases/computers4.db > " + db.getAbsolutePath() + " && chmod 666 " + db.getAbsolutePath());
+                if (r == null || !db.exists() || db.length() == 0) return;
+                String uuid = null;
+                android.database.sqlite.SQLiteDatabase sq = android.database.sqlite.SQLiteDatabase.openDatabase(db.getAbsolutePath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                try (android.database.Cursor c = sq.rawQuery("select UUID from Computers where ComputerName=? and ServerCert is not null limit 1", new String[]{host})) {
+                    if (c.moveToFirst()) uuid = c.getString(0);
+                } finally { sq.close(); }
+                if (uuid == null || !uuid.matches("[0-9A-Fa-f-]{36}")) return;
+                android.content.SharedPreferences.Editor ed = prefs.edit().putString(FZone.PREF_UUID, uuid);
+                java.io.File al = new java.io.File(getCacheDir(), "applist.xml");
+                suRun("cat /data/data/com.limelight/cache/applist/" + uuid + " > " + al.getAbsolutePath() + " && chmod 666 " + al.getAbsolutePath());
+                if (al.exists() && al.length() > 0) {
+                    byte[] raw = new byte[(int) al.length()];
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(al)) { int off = 0, n; while (off < raw.length && (n = in.read(raw, off, raw.length - off)) > 0) off += n; }
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("<AppTitle>([^<]*)</AppTitle><ID>(\\d+)</ID>").matcher(new String(raw, "UTF-8"));
+                    while (m.find()) ed.putString("fzoneAppId:" + m.group(1), m.group(2));
+                }
+                ed.apply();
+                db.delete(); al.delete();
+                android.util.Log.i("FZone", "moonlight lookup uuid=" + uuid);
+            } catch (Exception e) { android.util.Log.i("FZone", "moonlight lookup failed: " + e); }
+        }).start();
+    }
+
     // ---------- PC streaming ----------
     private void stream(String sunshineApp) {
         String ml = null;
@@ -742,7 +1040,11 @@ public class FZoneActivity extends Activity {
                 .setClassName(ml, FZone.MOONLIGHT_TRAMPOLINE)
                 .putExtra(FZone.EXTRA_HOST_NAME, host)
                 .putExtra(FZone.EXTRA_APP_NAME, sunshineApp)
+                .putExtra(FZone.EXTRA_UUID, prefs.getString(FZone.PREF_UUID, FZone.DEFAULT_UUID))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String appId = prefs.getString("fzoneAppId:" + sunshineApp, FZone.fallbackAppId(sunshineApp));
+        if (appId != null) i.putExtra(FZone.EXTRA_APP_ID, appId);
+        android.util.Log.i("FZone", "stream host=" + host + " uuid=" + prefs.getString(FZone.PREF_UUID, FZone.DEFAULT_UUID) + " appId=" + appId + " app=" + sunshineApp);
         // Screen pinning (no device owner) blocks opening another app, so unpin for the stream;
         // Home brings her straight back here and onResume pins again. Full lock (device owner) allows Moonlight.
         if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
@@ -1089,6 +1391,7 @@ public class FZoneActivity extends Activity {
             try {
                 android.app.admin.DevicePolicyManager d = dpm(); android.content.ComponentName a = admin();
                 java.util.Set<String> allow = new java.util.TreeSet<>(java.util.Arrays.asList(FZone.lockTaskPackages(getPackageName())));
+                allow.add("com.android.settings");   // 0.10.91: the Wi-Fi panel
                 try {
                     String ime = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
                     if (ime != null && ime.contains("/")) allow.add(ime.substring(0, ime.indexOf('/')));
@@ -1188,12 +1491,15 @@ public class FZoneActivity extends Activity {
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (splashLayer != null && isSkipKey(keyCode)) { endSplash(); return true; }   // 0.10.90 skip splash
         if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) { event.startTracking(); return true; }
+        if (isVolumeKey(keyCode)) { if (event.getRepeatCount() == 0) event.startTracking(); return true; }   // 0.10.91: short press = volume, hold = brightness
         return super.onKeyDown(keyCode, event);
     }
 
     @Override public boolean onKeyLongPress(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) { menu(); return true; }
+        if (isVolumeKey(keyCode)) { briStart(keyCode == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1); return true; }
         return super.onKeyLongPress(keyCode, event);
     }
 }
@@ -1215,4 +1521,28 @@ final class FZoneSearchWatch implements TextWatcher {
     @Override public void beforeTextChanged(CharSequence s, int a, int c, int d) { }
     @Override public void onTextChanged(CharSequence s, int a, int c, int d) { }
     @Override public void afterTextChanged(Editable e) { changed.run(); }
+}
+
+/** 0.10.90 splash video surface (top-level: d8 34 fails on anonymous listener classes here). */
+final class FZoneSplashSurface implements android.view.TextureView.SurfaceTextureListener {
+    private final FZoneActivity a; private final android.view.View layer;
+    FZoneSplashSurface(FZoneActivity a, android.view.View layer) { this.a = a; this.layer = layer; }
+    @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { a.splashSurfaceReady(layer, st, w, h); }
+    @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) { }
+    @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
+    @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) { }
+}
+
+final class FZoneSplashDone implements android.media.MediaPlayer.OnCompletionListener {
+    private final FZoneActivity a; FZoneSplashDone(FZoneActivity a) { this.a = a; }
+    @Override public void onCompletion(android.media.MediaPlayer mp) { a.endSplash(); }
+}
+final class FZoneSplashError implements android.media.MediaPlayer.OnErrorListener {
+    private final FZoneActivity a; FZoneSplashError(FZoneActivity a) { this.a = a; }
+    @Override public boolean onError(android.media.MediaPlayer mp, int what, int extra) { android.util.Log.i("FZone", "splash error " + what + "/" + extra); a.endSplash(); return true; }
+}
+final class FZoneSplashPrepared implements android.media.MediaPlayer.OnPreparedListener {
+    private final FZoneActivity a; private final android.view.View layer;
+    FZoneSplashPrepared(FZoneActivity a, android.view.View layer) { this.a = a; this.layer = layer; }
+    @Override public void onPrepared(android.media.MediaPlayer mp) { a.splashPrepared(layer, mp); }
 }
