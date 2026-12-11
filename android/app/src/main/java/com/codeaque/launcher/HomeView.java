@@ -44,6 +44,9 @@ public class HomeView extends View {
         void leaveBoxSet();
         /** 0.10.34: Roblox row is showing (or was just left). nearEnd means load the next public page. */
         void robloxRow(boolean on, boolean nearEnd);
+        /** Roblox category chip. Empty id is the whole live feed. */
+        default void robloxCategory(String sortId) {}
+        default String robloxCategoryId() { return ""; }
         /** 0.10.37: Kids / Kids 12+ banner (profile + time left). Empty in adult mode. */
         String kidsBanner();
         /** 0.10.37: game tiles show Time's up when the daily limit has run out. */
@@ -102,6 +105,16 @@ public class HomeView extends View {
         if (scrollAnim > Math.max(0, items().size())) { scrollAnim = 0; tile = 0; }
         row.focusTile(tile, items().size());
         row.scroll = scrollAnim;
+        invalidate();
+    }
+
+    /** Jump the current row back to the first tile (a new Roblox category). */
+    public void resetRowScroll() {
+        tile = 0;
+        userScroll = false;
+        flingV = 0;
+        scrollAnim = 0;
+        row.reset(0, 0);
         invalidate();
     }
 
@@ -172,6 +185,12 @@ public class HomeView extends View {
     private final RectF installBtn = new RectF();
     private final RectF updateBar = new RectF(), updateBtn = new RectF();
     private final RectF searchQueryBox = new RectF(), searchRetryBox = new RectF(), searchKbBox = new RectF(), searchChipBox = new RectF();
+    private final RectF rbxChipBox = new RectF();
+    private final RectF[] rbxChipRects = new RectF[RobloxDiscover.CHIPS.length];
+    private final RectF rbxDraw = new RectF();
+    private int rbxChipNav;
+    private boolean inRbxChips, rbxChipDrag;
+    private float rbxChipScroll, rbxChipTotal;
     private final RectF[] searchChipRects = new RectF[KidsPlay.SEARCH_CHIPS.length];
     private String searchQ = "";
     private boolean searchShift, searchSym, searchKbFallback;
@@ -208,6 +227,7 @@ public class HomeView extends View {
         for (int i = 0; i < motes.length; i++) motes[i] = rnd.nextFloat();
         stroke.setStyle(Paint.Style.STROKE); stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeJoin(Paint.Join.ROUND);
         for (int i = 0; i < searchChipRects.length; i++) searchChipRects[i] = new RectF();
+        for (int i = 0; i < rbxChipRects.length; i++) rbxChipRects[i] = new RectF();
     }
 
     // ---------- input ----------
@@ -229,7 +249,7 @@ public class HomeView extends View {
 
     private void setCat(int c) {
         c = (c + cats.size()) % cats.size();
-        if (c != cat) { cat = c; tile = 0; userScroll = false; flingV = 0; scrollAnim = 0; row.reset(0, 0); chromeReady = false; host.sound("hhcat");
+        if (c != cat) { cat = c; tile = 0; userScroll = false; flingV = 0; scrollAnim = 0; row.reset(0, 0); chromeReady = false; inRbxChips = false; host.sound("hhcat");
             if (onSearch()) { searchFocus = SF_BOX; kbRow = 0; kbCol = 0; host.requestKidsIme(); }
             else host.hideKidsIme();
         }
@@ -282,14 +302,32 @@ public class HomeView extends View {
             case KeyEvent.KEYCODE_BUTTON_R1: case KeyEvent.KEYCODE_PAGE_DOWN: case KeyEvent.KEYCODE_E:
                 if (boxset) { setTile(tile + 1); return true; }
                 setCat(cat + 1); return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT: if (inCats) setCat(cat - 1); else setTile(tile - 1); return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: if (inCats) setCat(cat + 1); else setTile(tile + 1); return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (inRbxChips) { moveRbxChip(-1); return true; }
+                if (inCats) setCat(cat - 1); else setTile(tile - 1); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (inRbxChips) { moveRbxChip(1); return true; }
+                if (inCats) setCat(cat + 1); else setTile(tile + 1); return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                if (inRbxChips) { inRbxChips = false; inCats = true; host.sound("hhmove"); invalidate(); return true; }
+                if (!inCats && onRobloxRow() && !rbxChipBox.isEmpty()) {
+                    inRbxChips = true; inCats = false;
+                    rbxChipNav = RobloxDiscover.chipIndex(host.robloxCategoryId());
+                    ensureRbxChip(rbxChipNav);
+                    host.sound("hhmove"); invalidate(); return true;
+                }
                 if (!inCats) {
                     inCats = true; host.sound("hhmove"); invalidate();
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (inCats && onRobloxRow() && !rbxChipBox.isEmpty()) {
+                    inCats = false; inRbxChips = true;
+                    rbxChipNav = RobloxDiscover.chipIndex(host.robloxCategoryId());
+                    ensureRbxChip(rbxChipNav);
+                    host.sound("hhmove"); invalidate(); return true;
+                }
+                if (inRbxChips) { inRbxChips = false; host.sound("hhmove"); invalidate(); return true; }
                 if (inCats) { inCats = false; host.sound("hhmove"); invalidate(); }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER:
@@ -298,6 +336,7 @@ public class HomeView extends View {
                 return true;
             case KeyEvent.KEYCODE_BUTTON_START:
                 if (boxset) { if (e.getRepeatCount() == 0) e.startTracking(); return true; }
+                if (inRbxChips) { chooseRbxChip(rbxChipNav); return true; }
                 if (inCats) { inCats = false; host.sound("hhselect"); invalidate(); } else activate(); return true;
             case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ESCAPE:
                 goBack(); return true;    // a home screen never closes
@@ -318,7 +357,7 @@ public class HomeView extends View {
             host.open(Catalog.KIDS_OFF); return true;
         }
         if ((code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER)
-                && !inCats && browseList()) {
+                && !inCats && !inRbxChips && browseList()) {
             togglePick(tile); activateHeld = true; return true;
         }
         return super.onKeyLongPress(code, e);
@@ -327,6 +366,7 @@ public class HomeView extends View {
     @Override public boolean onKeyUp(int code, KeyEvent e) {
         if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER) {
             if (activateHeld) { activateHeld = false; return true; }
+            if (inRbxChips) { chooseRbxChip(rbxChipNav); return true; }
             if (e.isTracking() && !e.isCanceled()) {
                 if (inCats) { inCats = false; host.sound("hhselect"); invalidate(); }
                 else activate();
@@ -476,6 +516,7 @@ public class HomeView extends View {
         if (onSearch() && !inCats && searchFocus == SF_BOX) {
             host.hideKidsIme(); inCats = true; host.sound("hhback"); invalidate(); return;
         }
+        if (inRbxChips) { inRbxChips = false; inCats = true; host.sound("hhback"); invalidate(); return; }
         if (!inCats) inCats = true; else setCat(0);
         host.sound("hhback"); invalidate();
     }
@@ -652,6 +693,8 @@ public class HomeView extends View {
                 && (searchKbBox.isEmpty() || !searchKbBox.contains(x, y))) {
             hideAnyKeyboard();
         }
+        int chip = hitRbxChip(x, y);
+        if (chip >= 0) { chooseRbxChip(chip); return; }
         if (logoTop.contains(x, y) || logoCenter.contains(x, y)) { logoHit(); return; }
         if (!boxset && y <= catsBottom() && y >= tabStripTop()) {
             int i = hitTab(x, y);
@@ -682,7 +725,7 @@ public class HomeView extends View {
                     goBack(); return true;
                 }
                 downX = x; downY = y; lastTouchX = x; lastTouchY = y; downTime = e.getEventTime();
-                rowDrag = false; sectionSwipe = false; gestureChose = false; tabDrag = false;
+                rowDrag = false; sectionSwipe = false; gestureChose = false; tabDrag = false; rbxChipDrag = false;
                 longPressFired = false; holdTile = -1; holdAt = 0; holdFav = false;
                 if (velocity != null) velocity.recycle();
                 velocity = VelocityTracker.obtain();
@@ -710,8 +753,10 @@ public class HomeView extends View {
                     boolean onList = browseList() && downY >= browseTop() && downY <= browseBottom();
                     boolean onTiles = downY > tilesTop() && downY < tilesTop() + tileH();
                     boolean onTabs = !boxset && downY >= tabStripTop() && downY <= catsBottom();
+                    boolean onChips = onRbxChips(downX, downY);
                     boolean rowZone = browseRowScrollZone(downX, downY);
                     if (onTabs && horiz) { tabDrag = true; tabFollow = false; }
+                    else if (onChips && horiz) rbxChipDrag = true;
                     else if (!horiz) { /* a vertical rub is not a tap and not a section change */ }
                     else if (rowZone && maxScroll() >= 0.5f) rowDrag = true;   // 0.10.49: swipe anywhere except tabs / buttons
                     else if ((!onTiles && !onList) || maxScroll() < 0.5f) sectionSwipe = true;
@@ -725,6 +770,12 @@ public class HomeView extends View {
                     layoutTabsIfNeeded();
                     tabScroll = tabScrollTo = clampTabScroll(tabScroll + (lastTouchX - x));
                     lastTouchX = x;
+                    invalidate();
+                } else if (rbxChipDrag) {
+                    layoutRbxChips(getWidth());
+                    rbxChipScroll -= (x - lastTouchX);
+                    lastTouchX = x;
+                    clampRbxChipScroll();
                     invalidate();
                 } else if (rowDrag) {
                     userScroll = true; flingV = 0;
@@ -768,7 +819,7 @@ public class HomeView extends View {
                     row.dragging = false;
                 }
                 if (velocity != null) { velocity.recycle(); velocity = null; }
-                rowDrag = false; sectionSwipe = false; tabDrag = false;
+                rowDrag = false; sectionSwipe = false; tabDrag = false; rbxChipDrag = false;
                 return true;
         }
         return super.onTouchEvent(e);
@@ -782,6 +833,7 @@ public class HomeView extends View {
         if (!installBtn.isEmpty() && installBtn.contains(x, y)) return false;
         if (onUpdateInstallBtn(x, y)) return false;
         if (onSearch() && inSearchUi(x, y)) return false;
+        if (onRbxChips(x, y)) return false;
         return true;
     }
 
@@ -943,6 +995,7 @@ public class HomeView extends View {
         notifyRoblox(!row.busy());
         bakesThisFrame = 0;
         if (browseList()) browseList(c, W, H); else tiles(c, W, H);
+        drawRbxChips(c, W);
         if (browseList()) installFab(c, W, H);
         if (prompt != null) prompt(c, W, H);
         if (kids && host.timeUpScreen()) timeUpPanel(c, W, H);
@@ -1431,12 +1484,12 @@ public class HomeView extends View {
         }
         c.restore();
         if (its.isEmpty()) {
-            String empty = onSearch() ? searchEmptyMessage() : (rowRetryMessage() != null ? rowRetryMessage() : "Nothing in this list yet.");
+            String note = onRobloxRow() ? host.scanNote(cats.get(cat).id) : null;
+            String empty = onSearch() ? searchEmptyMessage() : (rowRetryMessage() != null ? rowRetryMessage() : (note != null && !note.isEmpty() ? note : "Nothing in this list yet."));
             text(c, empty, W / 2f, (top + bot) / 2, 16 * s, DIM, Paint.Align.CENTER, false);
         } else {
             Catalog.Item f = its.get(Math.min(tile, its.size() - 1));
-            String hint = onSearch() ? (host.installed(f) ? "Installed on this device — press A to play" : "Not installed — press A for the parent PIN, then its Play Store page")
-                    : "wifi".equals(f.action) ? host.wifi() : host.scanNote(cats.get(cat).id) != null && !f.isRom() ? host.scanNote(cats.get(cat).id) : Catalog.copyHint(cats.get(cat).id, f) != null ? Catalog.copyHint(cats.get(cat).id, f) : f.isAction() ? "" : f.isRom() ? "Your game file - opens with an emulator you have installed" : f.isDeviceApp() ? "Installed on this device" : host.installed(f) ? "Installed" : f.webUrl != null ? "Opens in your browser (or the app, once installed)" : "Not installed - press A for its Play Store page";
+            String hint = tileHint(f);
             text(c, hint, W / 2f, top + th + 24 * s, 14 * s, DIM, Paint.Align.CENTER, false);
         }
     }
@@ -1500,7 +1553,7 @@ public class HomeView extends View {
         // the focused tile's hint under the row
         if (its.isEmpty()) return;
         Catalog.Item f = its.get(Math.min(tile, its.size() - 1));
-        String hint = "wifi".equals(f.action) ? host.wifi() : host.scanNote(cats.get(cat).id) != null && !f.isRom() ? host.scanNote(cats.get(cat).id) : Catalog.copyHint(cats.get(cat).id, f) != null ? Catalog.copyHint(cats.get(cat).id, f) : f.isAction() ? "" : f.isRom() ? "Your game file - opens with an emulator you have installed" : f.isDeviceApp() ? "Installed on this device" : host.installed(f) ? "Installed" : f.webUrl != null ? "Opens in your browser (or the app, once installed)" : "Not installed - press A for its Play Store page";
+        String hint = tileHint(f);
         text(c, hint, W / 2f, top + h + 24 * s, 14 * s, DIM, Paint.Align.CENTER, false);
     }
 
@@ -2155,6 +2208,120 @@ public class HomeView extends View {
         if (searchQ.trim().isEmpty()) return "Games on this device show here. Type a name, or pick a category, to find more on the Play Store.";
         return "No games found.";
     }
+    private String tileHint(Catalog.Item f) {
+        if (f != null && f.action != null && f.action.startsWith("roblox:")) {
+            String st = host.scanNote(cats.get(cat).id);
+            if (st != null && !st.isEmpty()) return st;
+            return "Press A to open this Roblox game";
+        }
+        return onSearch() ? (host.installed(f) ? "Installed on this device — press A to play" : "Not installed — press A for the parent PIN, then its Play Store page")
+                : "wifi".equals(f.action) ? host.wifi() : host.scanNote(cats.get(cat).id) != null && !f.isRom() ? host.scanNote(cats.get(cat).id) : Catalog.copyHint(cats.get(cat).id, f) != null ? Catalog.copyHint(cats.get(cat).id, f) : f.isAction() ? "" : f.isRom() ? "Your game file - opens with an emulator you have installed" : f.isDeviceApp() ? "Installed on this device" : host.installed(f) ? "Installed" : f.webUrl != null ? "Opens in your browser (or the app, once installed)" : "Not installed - press A for its Play Store page";
+    }
+
+    private void layoutRbxChips(int W) {
+        RobloxDiscover.Chip[] chips = RobloxDiscover.CHIPS;
+        if (!onRobloxRow() || boxset || W < 10) { rbxChipBox.setEmpty(); return; }
+        float den = getResources().getDisplayMetrics().density;
+        float h = Math.max(34 * s, 36 * den * 0.85f);
+        float tileTop = browseList() ? browseTop() : tilesTop();
+        float top = tileTop - h - 8 * s;
+        float minTop = catsBottom() + 4 * s;
+        if (top < minTop) top = minTop;
+        if (top + h > tileTop - 2 * s) { rbxChipBox.setEmpty(); return; }
+        rbxChipBox.set(12 * s, top, W - 12 * s, top + h);
+        float gap = 8 * s, x = 0;
+        float oldSize = p.getTextSize();
+        p.setTextSize(Math.min(15 * s, h * 0.42f));
+        for (int i = 0; i < chips.length; i++) {
+            if (rbxChipRects[i] == null) rbxChipRects[i] = new RectF();
+            float tw = Math.max(68 * s, p.measureText(chips[i].label) + 24 * s);
+            rbxChipRects[i].set(x, rbxChipBox.top + 2 * s, x + tw, rbxChipBox.bottom - 2 * s);
+            x += tw + gap;
+        }
+        p.setTextSize(oldSize);
+        rbxChipTotal = Math.max(0, x - gap);
+        clampRbxChipScroll();
+    }
+
+    private void clampRbxChipScroll() {
+        float max = Math.max(0, rbxChipTotal - rbxChipBox.width());
+        if (rbxChipScroll < 0) rbxChipScroll = 0;
+        if (rbxChipScroll > max) rbxChipScroll = max;
+    }
+
+    private void ensureRbxChip(int i) {
+        layoutRbxChips(getWidth());
+        if (i < 0 || i >= rbxChipRects.length || rbxChipRects[i] == null || rbxChipBox.isEmpty()) return;
+        float left = rbxChipRects[i].left, right = rbxChipRects[i].right, view = rbxChipBox.width();
+        if (left < rbxChipScroll) rbxChipScroll = left;
+        else if (right > rbxChipScroll + view) rbxChipScroll = right - view;
+        clampRbxChipScroll();
+    }
+
+    private boolean onRbxChips(float x, float y) {
+        layoutRbxChips(getWidth());
+        return !rbxChipBox.isEmpty() && rbxChipBox.contains(x, y);
+    }
+
+    private int hitRbxChip(float x, float y) {
+        if (!onRbxChips(x, y)) return -1;
+        float px = x - rbxChipBox.left + rbxChipScroll;
+        for (int i = 0; i < RobloxDiscover.CHIPS.length; i++) {
+            RectF raw = rbxChipRects[i];
+            if (raw != null && px >= raw.left && px <= raw.right && y >= raw.top && y <= raw.bottom) return i;
+        }
+        return -1;
+    }
+
+    private void moveRbxChip(int d) {
+        int n = RobloxDiscover.CHIPS.length;
+        rbxChipNav = (rbxChipNav + d + n) % n;
+        ensureRbxChip(rbxChipNav);
+        host.sound("hhmove");
+        invalidate();
+    }
+
+    private void chooseRbxChip(int i) {
+        if (i < 0 || i >= RobloxDiscover.CHIPS.length) return;
+        rbxChipNav = i;
+        inRbxChips = true;
+        inCats = false;
+        ensureRbxChip(i);
+        host.sound("hhselect");
+        host.robloxCategory(RobloxDiscover.CHIPS[i].id);
+        invalidate();
+    }
+
+    private void drawRbxChips(Canvas c, int W) {
+        layoutRbxChips(W);
+        if (rbxChipBox.isEmpty()) return;
+        int active = RobloxDiscover.chipIndex(host.robloxCategoryId());
+        if (!inRbxChips) rbxChipNav = active;
+        c.save();
+        c.clipRect(rbxChipBox);
+        for (int i = 0; i < RobloxDiscover.CHIPS.length; i++) {
+            RectF raw = rbxChipRects[i];
+            float left = rbxChipBox.left + raw.left - rbxChipScroll;
+            float right = rbxChipBox.left + raw.right - rbxChipScroll;
+            if (right < rbxChipBox.left - 4 || left > rbxChipBox.right + 4) continue;
+            rbxDraw.set(left, raw.top, right, raw.bottom);
+            boolean on = i == active;
+            boolean nav = inRbxChips && i == rbxChipNav;
+            p.setShader(null);
+            p.setColor(on ? (0xE0000000 | (GOLD & 0x00FFFFFF)) : 0xD01C1D22);
+            c.drawRoundRect(rbxDraw, rbxDraw.height() / 2f, rbxDraw.height() / 2f, p);
+            if (nav || on) {
+                stroke.setShader(null);
+                stroke.setColor(nav ? 0xFFFFFFFF : GOLD);
+                stroke.setStrokeWidth((nav ? 2.4f : 1.6f) * s);
+                c.drawRoundRect(rbxDraw, rbxDraw.height() / 2f, rbxDraw.height() / 2f, stroke);
+            }
+            float ts = Math.min(15 * s, rbxDraw.height() * 0.42f);
+            text(c, RobloxDiscover.CHIPS[i].label, rbxDraw.centerX(), rbxDraw.centerY() + ts * 0.35f, ts, 0xFFFFFFFF, Paint.Align.CENTER, on || nav);
+        }
+        c.restore();
+    }
+
     private String rowRetryMessage() {
         String st = host.scanNote(cats.get(Math.max(0, Math.min(cat, cats.size() - 1))).id);
         if (st != null && st.toLowerCase(Locale.ROOT).contains("retry")) return st;

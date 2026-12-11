@@ -10,15 +10,71 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** 0.10.34 / 0.10.37: public, unauthenticated Roblox explore pages + official fallback.
- *  Kids / Kids 12+ filter on contentMaturity (and a guidelines lookup if it is missing).
+/** Public, unauthenticated Roblox discovery.
+ *  The home explore feed is only a few pages of sorts. After those cursors end, the same
+ *  session keeps going through omni-search page tokens (and, for a category, get-sort-content
+ *  then that category's search). Kids / Kids 12+ still filter on contentMaturity.
  *  No login and no API keys. Plain Java so checks can run on a PC. */
 public final class RobloxDiscover {
     private RobloxDiscover() { }
 
     public static final String EXPLORE_SORTS = "https://apis.roblox.com/explore-api/v1/get-sorts";
+    public static final String EXPLORE_CONTENT = "https://apis.roblox.com/explore-api/v1/get-sort-content";
+    public static final String OMNI_SEARCH = "https://apis.roblox.com/search-api/omni-search";
     public static final String CACHE_NAME = "roblox-discover.json";
     public static final String GUIDELINES = "https://apis.roblox.com/experience-guidelines-api/experience-guidelines/get-age-recommendation";
+    /** A successful page can be followed quickly; errors and 429s wait longer. */
+    public static final int PAGE_WAIT_MS = 280;
+
+    /** Broad public searches. Each one has its own Scroll page token, so the row keeps
+     *  growing after Roblox's finite explore home runs out. */
+    public static final String[] SEARCH_SEEDS = {
+            "a", "e", "i", "o", "s", "m", "t", "c", "b", "r",
+            "obby", "simulator", "tycoon", "roleplay", "racing", "adventure", "puzzle", "survival"
+    };
+
+    /** Category chips on the Roblox row. id is a public explore sortId (empty = the whole feed). */
+    public static final class Chip {
+        public final String id, label, query;
+        public Chip(String id, String label, String query) {
+            this.id = id == null ? "" : id;
+            this.label = label == null ? "" : label;
+            this.query = query == null ? "" : query;
+        }
+    }
+    public static final Chip[] CHIPS = {
+            new Chip("", "All", ""),
+            new Chip("top-trending", "Trending", "game"),
+            new Chip("top-playing-now", "Popular", "game"),
+            new Chip("up-and-coming", "New", "new"),
+            new Chip("fun-with-friends", "Friends", "friends"),
+            new Chip("trending-in-adventure", "Adventure", "adventure"),
+            new Chip("trending-in-obby-and-platformer", "Obby", "obby"),
+            new Chip("trending-in-rpg", "RPG", "rpg"),
+            new Chip("trending-in-shooter", "Shooter", "shooter"),
+            new Chip("trending-in-sports-and-racing", "Racing", "racing"),
+            new Chip("trending-in-puzzle", "Puzzle", "puzzle"),
+            new Chip("trending-in-survival", "Survival", "survival"),
+            new Chip("learning-and-explore", "Learning", "learning")
+    };
+
+    public static String[] chipLabels() {
+        String[] a = new String[CHIPS.length];
+        for (int i = 0; i < CHIPS.length; i++) a[i] = CHIPS[i].label;
+        return a;
+    }
+
+    public static int chipIndex(String id) {
+        if (id == null) id = "";
+        for (int i = 0; i < CHIPS.length; i++) if (CHIPS[i].id.equals(id)) return i;
+        return 0;
+    }
+
+    public static String queryForSort(String sortId) {
+        if (sortId == null) return "";
+        for (Chip c : CHIPS) if (c.id.equals(sortId)) return c.query;
+        return "";
+    }
 
     /** Int constants (not a Java enum) so the older D8 dexer can compile this class. */
     public static final class Profile {
@@ -104,15 +160,30 @@ public final class RobloxDiscover {
         return false;
     }
 
-    public static List<Catalog.Item> filter(List<Game> games, int p) {
-        List<Catalog.Item> out = new ArrayList<>();
+    /** Games allowed for this profile, deduped. Kids never receives unrated, 17+, sponsored or paid rows. */
+    public static List<Game> keep(List<Game> games, int p) {
+        List<Game> out = new ArrayList<>();
         if (games == null) return out;
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Game g : games) {
             if (g == null || g.placeId == null || g.placeId.isEmpty()) continue;
             if (p != Profile.ALL && !allowed(p, g)) continue;
             if (!seen.add(g.placeId)) continue;
-            out.add(g.item());
+            out.add(g);
+        }
+        return out;
+    }
+
+    public static List<Catalog.Item> filter(List<Game> games, int p) {
+        return itemsOf(keep(games, p));
+    }
+
+    public static List<Game> cap(List<Game> games, int max) {
+        List<Game> out = new ArrayList<>();
+        if (games == null || max <= 0) return out;
+        for (int i = 0; i < games.size() && out.size() < max; i++) {
+            Game g = games.get(i);
+            if (g != null) out.add(g);
         }
         return out;
     }
@@ -146,6 +217,236 @@ public final class RobloxDiscover {
         return url;
     }
 
+    public static String contentUrl(String sessionId, String sortId, String pageToken) {
+        String sid = sessionId == null || sessionId.isEmpty() ? newSession() : sessionId;
+        String url = EXPLORE_CONTENT + "?sessionId=" + enc(sid) + "&sortId=" + enc(sortId == null ? "" : sortId);
+        if (pageToken != null && !pageToken.isEmpty()) url += "&pageToken=" + enc(pageToken);
+        return url;
+    }
+
+    public static String searchUrl(String sessionId, String query, String pageToken) {
+        String sid = sessionId == null || sessionId.isEmpty() ? newSession() : sessionId;
+        String q = query == null ? "" : query;
+        String url = OMNI_SEARCH + "?searchQuery=" + enc(q) + "&sessionId=" + enc(sid) + "&pageType=Game";
+        if (pageToken != null && !pageToken.isEmpty()) url += "&pageToken=" + enc(pageToken);
+        return url;
+    }
+
+    /** Where the next page comes from. Immutable so a late reply cannot rewind a newer session. */
+    public static final class Feed {
+        public final String sessionId, sortsToken, sortId, query, searchToken, contentToken, note;
+        public final boolean sortsOpen, userSearch, contentOpen, open;
+        public final int seed, waitMs, emptyStreak;
+
+        public Feed(String sessionId, String sortsToken, boolean sortsOpen, String sortId, String query,
+                    boolean userSearch, String searchToken, int seed, boolean contentOpen, String contentToken,
+                    boolean open, int waitMs, String note, int emptyStreak) {
+            this.sessionId = sessionId == null ? "" : sessionId;
+            this.sortsToken = sortsToken == null ? "" : sortsToken;
+            this.sortsOpen = sortsOpen;
+            this.sortId = sortId == null ? "" : sortId;
+            this.query = query == null ? "" : query;
+            this.userSearch = userSearch;
+            this.searchToken = searchToken == null ? "" : searchToken;
+            this.seed = seed;
+            this.contentOpen = contentOpen;
+            this.contentToken = contentToken == null ? "" : contentToken;
+            this.open = open;
+            this.waitMs = waitMs;
+            this.note = note == null ? "" : note;
+            this.emptyStreak = emptyStreak;
+        }
+
+        public boolean hasMore() { return open; }
+
+        Feed with(String sortsToken, boolean sortsOpen, String searchToken, int seed, boolean contentOpen,
+                  String contentToken, boolean open, int waitMs, String note, int emptyStreak) {
+            return new Feed(sessionId, sortsToken, sortsOpen, sortId, query, userSearch, searchToken, seed,
+                    contentOpen, contentToken, open, waitMs, note, emptyStreak);
+        }
+
+        Feed waiting(int waitMs, String note) {
+            return with(sortsToken, sortsOpen, searchToken, seed, contentOpen, contentToken, open, waitMs, note, emptyStreak);
+        }
+
+        Feed closed() {
+            return with(sortsToken, false, searchToken, seed, false, contentToken, false, 0, "", 0);
+        }
+
+        /** Explore sorts are finished. Keep scrolling through the search seeds. */
+        Feed toSeeds() {
+            return with("", false, "", 0, false, "", true, PAGE_WAIT_MS, "", 0);
+        }
+
+        Feed toQuerySearch() {
+            return with("", false, "", seed, false, "", true, PAGE_WAIT_MS, "", 0);
+        }
+
+        Feed nextSeed() {
+            return with("", false, "", seed + 1, false, "", true, PAGE_WAIT_MS, "", 0);
+        }
+    }
+
+    public static Feed begin(String sessionId) {
+        String sid = sessionId == null || sessionId.isEmpty() ? newSession() : sessionId;
+        return new Feed(sid, "", true, "", "", false, "", 0, false, "", true, 0, "", 0);
+    }
+
+    public static Feed beginCategory(String sessionId, String sortId) {
+        String sid = sessionId == null || sessionId.isEmpty() ? newSession() : sessionId;
+        String id = sortId == null ? "" : sortId;
+        if (id.isEmpty()) return begin(sid);
+        return new Feed(sid, "", false, id, queryForSort(id), false, "", 0, true, "", true, 0, "", 0);
+    }
+
+    public static Feed beginSearch(String sessionId, String query) {
+        String sid = sessionId == null || sessionId.isEmpty() ? newSession() : sessionId;
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) return begin(sid);
+        return new Feed(sid, "", false, "", q, true, "", 0, false, "", true, 0, "", 0);
+    }
+
+    public static String nextUrl(Feed f) {
+        if (f == null || !f.open) return "";
+        if (f.sortsOpen) return exploreUrl(f.sessionId, f.sortsToken);
+        if (f.contentOpen) return contentUrl(f.sessionId, f.sortId, f.contentToken);
+        String q = f.query.isEmpty()
+                ? SEARCH_SEEDS[Math.max(0, Math.min(f.seed, SEARCH_SEEDS.length - 1))]
+                : f.query;
+        return searchUrl(f.sessionId, q, f.searchToken);
+    }
+
+    public static final class Step {
+        public final Feed feed;
+        public final Page page;
+        public final int http;
+        public Step(Feed feed, Page page, int http) {
+            this.feed = feed;
+            this.page = page != null ? page : new Page(new ArrayList<Game>(), "");
+            this.http = http;
+        }
+    }
+
+    public static final class Reply {
+        public final int code;
+        public final String body;
+        public final long retryAfterMs;
+        public Reply(int code, String body, long retryAfterMs) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+            this.retryAfterMs = retryAfterMs;
+        }
+    }
+
+    /** Apply one HTTP result. 429 and network errors keep the same cursor so the next try repeats it. */
+    public static Step interpret(Feed feed, int http, String body, long retryAfterMs) {
+        if (feed == null) feed = begin(newSession());
+        Page empty = new Page(new ArrayList<Game>(), "");
+        if (!feed.open) return new Step(feed, empty, http);
+        if (http == 429 || http == 503) {
+            int wait = retryAfterMs > 0 ? (int) Math.min(30_000L, retryAfterMs) : growWait(feed.waitMs);
+            return new Step(feed.waiting(wait, "Roblox is busy. Your games are still here."), empty, http);
+        }
+        if (http == 0 || http >= 500) {
+            return new Step(feed.waiting(Math.max(2500, feed.waitMs), "Couldn't load more games. Scroll to try again."), empty, http);
+        }
+        if (http != 200 || body == null || body.isEmpty()) {
+            return new Step(advancePast(feed).waiting(800, ""), empty, http);
+        }
+        Page page = parsePage(body);
+        return new Step(consume(feed, page), page, 200);
+    }
+
+    public static Step fetch(Feed feed) {
+        if (feed == null || !feed.open) return interpret(feed, 0, "", 0);
+        Reply r = httpGet(nextUrl(feed));
+        return interpret(feed, r.code, r.body, r.retryAfterMs);
+    }
+
+    static int growWait(int prev) {
+        int base = prev <= 0 ? 2000 : prev * 2;
+        if (base < 2000) base = 2000;
+        if (base > 30_000) base = 30_000;
+        return base;
+    }
+
+    static String phaseToken(Feed f) {
+        if (f.sortsOpen) return f.sortsToken;
+        if (f.contentOpen) return f.contentToken;
+        return f.searchToken;
+    }
+
+    static Feed consume(Feed f, Page page) {
+        String token = page == null || page.nextToken == null ? "" : page.nextToken;
+        boolean any = page != null && page.games != null && !page.games.isEmpty();
+        int streak = any ? 0 : f.emptyStreak + 1;
+        boolean stuck = !token.isEmpty() && token.equals(phaseToken(f));
+        boolean end = token.isEmpty() || stuck || streak >= 2;
+        if (!end) {
+            if (f.sortsOpen) return f.with(token, true, f.searchToken, f.seed, false, "", true, PAGE_WAIT_MS, "", streak);
+            if (f.contentOpen) return f.with("", false, f.searchToken, f.seed, true, token, true, PAGE_WAIT_MS, "", streak);
+            return f.with("", false, token, f.seed, false, "", true, PAGE_WAIT_MS, "", streak);
+        }
+        return advancePast(f);
+    }
+
+    static Feed advancePast(Feed f) {
+        if (f.userSearch) return f.closed();
+        if (f.sortsOpen) return f.toSeeds();
+        if (f.contentOpen) {
+            if (!f.query.isEmpty()) return f.toQuerySearch();
+            if (f.sortId.isEmpty()) return f.toSeeds();
+            return f.closed();
+        }
+        if (f.query.isEmpty() && f.seed + 1 < SEARCH_SEEDS.length) return f.nextSeed();
+        return f.closed();
+    }
+
+    public static Reply httpGet(String url) {
+        if (url == null || url.isEmpty()) return new Reply(0, "", 0);
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(12000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", StoreArt.UA);
+            c.setRequestProperty("Accept", "application/json");
+            int code = c.getResponseCode();
+            long retry = retryAfterMs(c.getHeaderField("Retry-After"));
+            java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            return new Reply(code, readLimited(in, 2_000_000), retry);
+        } catch (Exception e) {
+            return new Reply(0, "", 0);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    static long retryAfterMs(String header) {
+        if (header == null) return 0;
+        try {
+            long sec = Long.parseLong(header.trim());
+            if (sec < 0) return 0;
+            if (sec > 60) sec = 60;
+            return sec * 1000L;
+        } catch (NumberFormatException e) { return 0; }
+    }
+
+    static String readLimited(java.io.InputStream in, int max) throws java.io.IOException {
+        if (in == null) return "";
+        try (java.io.InputStream raw = in) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = raw.read(b)) > 0) {
+                o.write(b, 0, n);
+                if (o.size() > max) throw new java.io.IOException("too big");
+            }
+            return o.toString("UTF-8");
+        }
+    }
+
     static String enc(String s) {
         try { return java.net.URLEncoder.encode(s, "UTF-8"); }
         catch (Exception e) { return s; }
@@ -167,6 +468,20 @@ public final class RobloxDiscover {
         if (token.isEmpty()) token = str(data.get("nextPageToken"));
         List<Game> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
+        Object results = data.get("searchResults");
+        if (results instanceof List) {
+            String searchToken = str(data.get("nextPageToken"));
+            for (Object g : (List<?>) results) {
+                if (!(g instanceof Map)) continue;
+                Map<?, ?> group = (Map<?, ?>) g;
+                String kind = str(group.get("contentGroupType"));
+                if (!kind.isEmpty() && !kind.equalsIgnoreCase("Game") && !kind.equalsIgnoreCase("Games")) continue;
+                Object contents = group.get("contents");
+                if (contents == null) contents = group.get("games");
+                addGames(out, seen, contents);
+            }
+            return new Page(out, searchToken);
+        }
         Object sorts = data.get("sorts");
         if (sorts instanceof List) {
             for (Object s : (List<?>) sorts) {
@@ -192,6 +507,9 @@ public final class RobloxDiscover {
             if (!(g instanceof Map)) continue;
             Map<?, ?> game = (Map<?, ?>) g;
             if (truthy(game.get("isSponsored"))) continue;
+            if (truthy(game.get("isPaidAccess")) || truthy(game.get("paidAccess"))) continue;
+            Object price = game.get("price");
+            if (price instanceof Number && ((Number) price).doubleValue() > 0) continue;
             String place = digits(str(first(game, "rootPlaceId", "placeId", "rootPlaceID")));
             if (place.isEmpty() || !seen.add(place)) continue;
             String title = str(first(game, "name", "title")).trim();
