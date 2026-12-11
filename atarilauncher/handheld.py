@@ -289,7 +289,20 @@ def roblox_tiles() -> list:
         art = QUrl.fromLocalFile(cached).toString() if cached else ""
         out.append({"key": f"roblox:{e.place_id}", "title": e.title, "icon": "pad", "kind": "action",
                     "action": f"roblox:{e.place_id}", "items": [], "hue": 0.78 + (i % 8) * 0.03,
-                    "note": robloxex.NOTE, "art": art, "fit": bool(art), "place_id": e.place_id})
+                    "note": robloxex.NOTE, "art": art, "fit": False, "place_id": e.place_id})
+    return out
+
+
+def roblox_live_tiles(games) -> list:
+    """Discovered experiences. Covers centre-crop to fill the tile (fit is false)."""
+    from . import robloxex
+    out = []
+    for i, g in enumerate(games or []):
+        cached = robloxex.find_cached(g.place_id)
+        art = QUrl.fromLocalFile(cached).toString() if cached else ""
+        out.append({"key": f"roblox:{g.place_id}", "title": g.title, "icon": "pad", "kind": "action",
+                    "action": f"roblox:{g.place_id}", "items": [], "hue": 0.78 + (i % 8) * 0.03,
+                    "note": robloxex.NOTE, "art": art, "fit": False, "place_id": str(g.place_id)})
     return out
 
 

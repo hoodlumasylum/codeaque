@@ -18,7 +18,18 @@ FocusScope {
     property real slide: 0
     property var status: ({ battery: -1, hasBattery: false, charging: false, online: false })
     readonly property real s: Math.max(0.5, Math.min(width / 1280, height / 720))
-    readonly property var tiles: cats.length > cat ? cats[cat].tiles : []
+    readonly property var tiles: {
+        var live = (cats.length > cat && cats[cat].key === "roblox") ? backend.robloxLiveTiles : []
+        if (live && live.length > 0) return live
+        return cats.length > cat ? cats[cat].tiles : []
+    }
+    property real rbxKeep: 0
+    onCatChanged: if (cats.length > cat && cats[cat].key === "roblox") backend.robloxNearEnd()
+    onTilesChanged: {
+        if (!(cats.length > cat && cats[cat].key === "roblox")) return
+        var keep = rbxKeep
+        Qt.callLater(function() { if (tileFlick && keep > 0) tileFlick.contentX = keep })
+    }
     readonly property int ti: Math.min(tileIdx[cat] || 0, Math.max(0, tiles.length - 1))
     readonly property var tile: tiles.length ? tiles[ti] : null
     readonly property var items: tile && tile.kind === "list" ? tile.items : []
@@ -31,6 +42,12 @@ FocusScope {
     signal menuAction(string id)
 
     function refreshStatus() { status = backend.handheldStatus() }
+    function robloxEdge(x, contentW, viewW) {
+        if (!cats.length || cat < 0 || cat >= cats.length || cats[cat].key !== "roblox") return
+        rbxKeep = x
+        if (contentW <= viewW + 1 || x + viewW > contentW - tileRow.tw * 3)
+            backend.robloxNearEnd()
+    }
     function logoTapped() { win.applyLogoTap() }
     Timer { interval: 20000; running: hh.visible; repeat: true; triggeredOnStart: true; onTriggered: hh.refreshStatus() }
 
@@ -556,6 +573,9 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: Math.max(width, tileInner.width)
             contentHeight: height
+            onContentXChanged: hh.robloxEdge(contentX, contentWidth, width)
+            onContentWidthChanged: hh.robloxEdge(contentX, contentWidth, width)
+            onWidthChanged: hh.robloxEdge(contentX, contentWidth, width)
             Behavior on contentX { enabled: hh.anim && !tileFlick.dragging && !tileFlick.flicking; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

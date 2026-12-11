@@ -93,6 +93,7 @@ class Backend(QObject):
     askEvent = Signal(str, str, str)   # kind, status; reply stays in memory, never a Store value
     uiPrefsChanged = Signal()
     robloxFixDone = Signal(object, str)         # (steps, verdict) from the Roblox fix thread
+    robloxTilesChanged = Signal()               # the live Roblox row grew or refreshed
     steamFixDone = Signal(object, str)          # (steps, verdict) from the Fix Steam thread
     steamFixProgress = Signal(str)              # live status text while Fix Steam runs
     pageChanged = Signal()                      # the rows of the help / fix / Windows pages changed
@@ -6158,6 +6159,61 @@ class Backend(QObject):
         except Exception as exc:
             print(f"[atari] Box Set autostart: {exc}")
         self.uiPrefsChanged.emit()
+
+    @Property("QVariantList", notify=robloxTilesChanged)
+    def robloxLiveTiles(self):
+        """Games loaded past the official short list. Empty until the Roblox row asks for a page."""
+        return list(getattr(self, "_rbx_tiles", []) or [])
+
+    def _rbx_profile(self) -> str:
+        return "kids" if self.kids_mode_on() else "all"
+
+    @Slot()
+    def robloxNearEnd(self) -> None:
+        """The Roblox row is open or scrolled near its end. Fetch the next public page off the UI thread."""
+        import time
+        if getattr(self, "_rbx_loading", False):
+            return
+        if time.monotonic() < getattr(self, "_rbx_ready", 0):
+            return
+        profile = self._rbx_profile()
+        if not getattr(self, "_rbx_tiles", None):
+            from . import robloxex, handheld as _hh
+            cached = robloxex.keep(robloxex.load_cache(), profile)
+            if cached:
+                self._rbx_games = list(cached)
+                self._rbx_tiles = _hh.roblox_live_tiles(cached)
+                self.robloxTilesChanged.emit()
+        feed = getattr(self, "_rbx_feed", None)
+        if feed is not None and not feed.open:
+            return
+        self._rbx_loading = True
+        threading.Thread(target=self._rbx_pull, args=(profile,), daemon=True).start()
+
+    def _rbx_pull(self, profile: str) -> None:
+        import time
+        from . import robloxex, handheld as _hh
+        try:
+            feed = getattr(self, "_rbx_feed", None)
+            if feed is None or not feed.open:
+                feed = robloxex.begin()
+            step = robloxex.fetch(feed)
+            self._rbx_feed = step.feed
+            games = robloxex.merge(getattr(self, "_rbx_games", []), step.games)
+            self._rbx_games = games
+            shown = robloxex.keep(games, profile)
+            # Kids with nothing age-safe yet keeps the official short list (QML treats an empty live row as that).
+            self._rbx_tiles = _hh.roblox_live_tiles(shown) if shown else []
+            if profile == "all" or shown:
+                robloxex.save_cache(games)
+            wait = step.feed.wait_s if step.feed.wait_s > 0 else robloxex.PAGE_WAIT_S
+            self._rbx_ready = time.monotonic() + wait
+        except Exception as exc:
+            print(f"[atari] Roblox feed: {exc}")
+            self._rbx_ready = time.monotonic() + 2.5
+        finally:
+            self._rbx_loading = False
+            self.robloxTilesChanged.emit()
 
     @Slot(str)
     def openRobloxPlace(self, place_id: str) -> None:

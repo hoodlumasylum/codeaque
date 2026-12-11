@@ -531,6 +531,13 @@ def test_kids_pin_play_store_and_exit():
     assert '"kidsoff".equals(it.action) || "adultpin".equals(it.action) || "settingspin".equals(it.action)' in m
     rbx = m.split("private void refreshRoblox()", 1)[1].split("private void loadMoreRoblox()", 1)[0]
     assert "RobloxDiscover.newSession()" in rbx and "if (!online())" not in rbx
+    discover = (SRC / "RobloxDiscover.java").read_text()
+    assert "OMNI_SEARCH" in discover and "beginCategory" in discover and "EXPLORE_CONTENT" in discover
+    home = (SRC / "HomeView.java").read_text()
+    assert "robloxCategory" in home and "Press A to open this Roblox game" in home
+    fz = (SRC / "FZone.java").read_text().lower()
+    fza = (SRC / "FZoneActivity.java").read_text().lower()
+    assert "roblox" not in fz and "roblox" not in fza
 
 
 def test_kids_no_streams_or_all_apps():
