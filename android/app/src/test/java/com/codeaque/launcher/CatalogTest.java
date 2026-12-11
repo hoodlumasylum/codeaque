@@ -580,8 +580,8 @@ public class CatalogTest {
         check(FZone.hiddenFromMyGames("com.limelight") && FZone.hiddenFromMyGames("cm.aptoide.pt") && FZone.hiddenFromMyGames("com.codeaque.launcher")
                 && !FZone.hiddenFromMyGames("com.squareenix.oko") && !FZone.hiddenFromMyGames("com.roblox.client"), "her games list filter");
         check(FZone.tileCount(false) == 3 && FZone.tileCount(true) == 3, "0.10.88 picker: three buttons");
-        check(FZone.PICKER.length == 3 && "GTA V Story".equals(FZone.PICKER[0][0]) && "GTA Story Mode".equals(FZone.PICKER[0][1])
-                && "GTA Online".equals(FZone.PICKER[1][1]) && "Cairo".equals(FZone.PICKER[2][1]), "picker buttons match the Sunshine apps");
+        check(FZone.PICKER.length == 4 && "GTA V Story".equals(FZone.PICKER[0][0]) && "GTA Story Mode".equals(FZone.PICKER[0][1])
+                && "GTA Online".equals(FZone.PICKER[1][1]) && "Cairo".equals(FZone.PICKER[2][1]) && "Hoodlum Asylum 18+".equals(FZone.PICKER[3][1]), "picker buttons match the Sunshine apps");
         check(!FZone.onlineArt("GTA Story Mode") && FZone.onlineArt("GTA Online") && FZone.onlineArt("Cairo"), "loading art: story for Story, online for Online and Cairo");
         check(FZone.LOADING_MS >= 800 && FZone.LOADING_MS <= 3000, "loading screen shows briefly before Moonlight");
         check(FZone.deviceMode(false, false, "K56"), "F-Zone device mode is on by default for the K56");

@@ -298,14 +298,16 @@ public class FZoneActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         View first = null;
-        int[] icons = {R.drawable.fzone_icon_story, R.drawable.fzone_icon_online, R.drawable.fzone_icon_cairo};
+        int[] icons = {R.drawable.fzone_icon_story, R.drawable.fzone_icon_online, R.drawable.fzone_icon_cairo,
+                R.drawable.fzone_icon_hoodlum18};   // 0.10.94: logo-only crop of hoodlum18_boxart.png (no baked-in 18+ badge)
         tiles.clear();
         for (int i = 0; i < FZone.PICKER.length; i++) {
             String[] p = FZone.PICKER[i];
             FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], p[0]);
             btn.setContentDescription(p[0]);
             final String app = p[1];
-            if (i == 2) btn.setOnClickListener(v -> { feedback(v); launch(app); });   // Cairo: kids edition, no PIN
+            if ("Cairo".equals(app)) btn.setOnClickListener(v -> { feedback(v); launch(app); });   // Cairo: kids edition, no PIN
+            // 0.10.94: Hoodlum Asylum 18+ (and the GTA tiles) ask the 18+ PIN
             else { btn.setAgeBadge(true); btn.setOnClickListener(v -> { feedback(v); askAgePin(app); }); }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
             if (i > 0) lp.leftMargin = dp(14);
@@ -322,9 +324,14 @@ public class FZoneActivity extends Activity {
         slp.leftMargin = dp(14);
         row.addView(soon, slp);
         tiles.add(soon);
-        int tileH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
-        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-1, Math.max(dp(150), tileH), Gravity.BOTTOM);
-        rl.leftMargin = rl.rightMargin = dp(24); rl.bottomMargin = dp(14);
+        // 0.10.94: five smaller tiles in a centred row about 60% of the screen wide, sitting under the GTA logo
+        // in the background (the logo ends around 68% of the height) instead of covering the left side.
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int tileH = Math.round(screenH * 0.26f);
+        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(Math.round(screenW * 0.60f), Math.max(dp(110), tileH),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        rl.bottomMargin = dp(12);
         root.addView(row, rl);
 
         addTopBar(root);
@@ -358,6 +365,21 @@ public class FZoneActivity extends Activity {
         wifiChip.setOnFocusChangeListener((x, f) -> x.setBackground(chipBg(f)));
         wifiChip.setOnClickListener(v -> { feedback(v); openWifi(); });
         bar.addView(wifiChip);
+        // 0.10.95: Bluetooth button between the Wi-Fi chip and the gear. One press (touch or D-pad + A) opens
+        // Android's Bluetooth settings to pair/connect headphones, speakers or controllers. Blue icon = Bluetooth on.
+        btBtn = new ImageView(this);
+        btBtn.setImageResource(R.drawable.ic_bt);
+        btBtn.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        btBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        btBtn.setFocusable(true);
+        btBtn.setClickable(true);
+        btBtn.setContentDescription("Bluetooth");
+        btBtn.setBackground(chipBg(false));
+        btBtn.setOnFocusChangeListener((x, f) -> x.setBackground(chipBg(f)));
+        btBtn.setOnClickListener(v -> { feedback(v); openBluetooth(); });
+        LinearLayout.LayoutParams btp = new LinearLayout.LayoutParams(dp(46), dp(36));
+        btp.leftMargin = dp(8);
+        bar.addView(btBtn, btp);
         TextView gear = text("\u2699", 18, 0xAAFFFFFF, false);
         gear.setPadding(dp(14), dp(8), dp(14), dp(8));
         gear.setFocusable(true);
@@ -388,6 +410,31 @@ public class FZoneActivity extends Activity {
         updateWifi();
     }
 
+    // ---------- 0.10.95 Bluetooth button (top-right bar) ----------
+    private ImageView btBtn;
+
+    /** Opens Android's Bluetooth settings. Screen pinning (no device owner) blocks other apps, so unpin first
+     *  (same as the Moonlight stream); onResume pins again when he comes back. Full lock allows Settings. */
+    private void openBluetooth() {
+        if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+        catch (Exception e) { Toast.makeText(this, "Bluetooth settings couldn't open", Toast.LENGTH_SHORT).show(); }
+    }
+
+    /** Blue icon when Bluetooth is on, dim white when off. Only reads the on/off state (no scanning, no prompt). */
+    private void updateBluetooth() {
+        if (btBtn == null) return;
+        boolean on = false;
+        try {
+            android.bluetooth.BluetoothAdapter ba = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            on = ba != null && ba.isEnabled();
+        } catch (Exception ignored) { }
+        btBtn.setColorFilter(on ? 0xFF4FA3FF : 0xAAFFFFFF);
+        btBtn.setContentDescription(on ? "Bluetooth on" : "Bluetooth off");
+    }
+
     private GradientDrawable chipBg(boolean focused) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(focused ? 0xCC3A3020 : 0x66000000);
@@ -407,6 +454,7 @@ public class FZoneActivity extends Activity {
             online = nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
             onWifi = nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
         } catch (Exception ignored) { }
+        updateBluetooth();   // 0.10.95: same 3 s poll as the Wi-Fi chip
         String label = "Wi-Fi";
         if (online) {
             String ssid = null; int lvl = -1;

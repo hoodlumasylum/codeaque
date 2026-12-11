@@ -189,6 +189,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
         enforceFZoneDevice();         // 0.10.89
         closeInstallWindowIfIdle();   // 0.10.89: never leave the install rules off after an update attempt
         if (fzoneGo()) return;        // 0.10.87: The F-Zone is the start mode
+        if (kidsSplashGo()) return;   // 0.10.96: A25 shows the kids video splash / picker
         ensureHome();                 // 0.10.28: stop the Home chooser coming back after restarts
         UpdateOfferStore.apply(prefs, myVersion());
         maybeUpdateCheck();           // 0.10.25
@@ -1429,6 +1430,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     private java.util.Set<String> kidsLockTaskPackages() {
         java.util.Set<String> allow = new java.util.TreeSet<>();
         allow.add(getPackageName());
+        allow.add("com.limelight"); allow.add("com.limelight.root");   // 0.10.96: Moonlight whitelisted in Kids mode
         java.util.List<Catalog.Item> games = new java.util.ArrayList<>();
         games.add(Catalog.ROBLOX); games.add(Catalog.MINECRAFT);
         for (Catalog.Item k : Catalog.KIDS) games.add(k);
@@ -3080,6 +3082,16 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     private boolean fzoneGo() {
         if (!FZone.shouldRedirect(prefs.getBoolean(FZone.PREF_BOOT, false), FZoneActivity.away)) return false;
         openFZone();
+        return true;
+    }
+    /** 0.10.96: on the A25 the Home screen is the kids video splash / picker (unless the gear opened full CodeAque). */
+    private boolean kidsSplashGo() {
+        if (!KidsSplashActivity.isA25(android.os.Build.MODEL)) return false;
+        if (!prefs.getBoolean(KidsSplashActivity.PREF_ON, true)) return false;
+        if (KidsSplashActivity.away) return false;
+        if (prefs.getBoolean(FZone.PREF_BOOT, false)) return false;
+        startActivity(new Intent(this, KidsSplashActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        overridePendingTransition(0, 0);
         return true;
     }
     private void openFZone() {

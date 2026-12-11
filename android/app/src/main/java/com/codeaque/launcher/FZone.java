@@ -28,7 +28,7 @@ public final class FZone {
     /** Off by default: the K56 is "just a GTA device" (two big GTA tiles). On: Cairo, Get Games, My Games. */
     public static final String PREF_EXTRAS = "fzoneExtras";
 
-    /** 0.10.88: the picker always shows all three (GTA V Story, GTA Online, Cairo). */
+    /** 0.10.88: the picker always shows all three (GTA V Story, GTA Online, Cairo). 0.10.94: plus Hoodlum Asylum 18+. */
     public static int tileCount(boolean extras) { return PC_TILES.length; }
 
     /** 0.10.88 picker: button label, Sunshine app name, loading screen (true = Online art). */
@@ -36,6 +36,7 @@ public final class FZone {
             {"GTA V Story", "GTA Story Mode", "story"},
             {"GTA Online", "GTA Online", "online"},
             {"Cairo", "Cairo", "online"},
+            {"Hoodlum Asylum", "Hoodlum Asylum 18+", "hoodlum"},   // 0.10.94 fifth tile: the 18+ original, asks the 18+ PIN
     };
     /** Assets: muted looping picker video (forward then reverse) and its own looping audio (starts 0.7 s in). */
     public static final String PICKER_AUDIO = "fzone/picker-audio.m4a";
@@ -64,6 +65,8 @@ public final class FZone {
         if ("GTA Story Mode".equals(sunshineApp)) return "1738970458";
         if ("GTA Online".equals(sunshineApp)) return "1299937979";
         if ("Cairo".equals(sunshineApp)) return "571878672";
+        // 0.10.94: Sunshine id = |CRC32("Hoodlum Asylum 18+" + SHA-256(hoodlum18_boxart.png))| as signed 32-bit.
+        if ("Hoodlum Asylum 18+".equals(sunshineApp)) return "878993293";
         return null;
     }
 

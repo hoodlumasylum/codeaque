@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="191" android:versionName="0.10.93">
+    android:versionCode="203" android:versionName="0.10.105">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- 0.10.91 F-Zone Wi-Fi chip: Android only shows the network name with location permission -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 0.10.95 F-Zone Bluetooth button: read Bluetooth on/off for the icon colour (install-time, no prompt).
+         BLUETOOTH_CONNECT only matters for apps targeting Android 12+; this app targets 30. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" android:minSdkVersion="31" />
     <!-- Settings > Update: install the new CodeAque APK (Android shows its own prompt first) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 0.10.37 Screen time / Strict mode: keep a timer while a game is open, optionally bring Kids home back -->
@@ -34,6 +38,7 @@
         <package android:name="com.roblox.client" />
         <package android:name="com.mojang.minecraftpe" />
         <package android:name="com.android.vending" />
+        <package android:name="com.google.android.apps.youtube.kids" />
         <!-- 0.10.59: SpeechRecognizer.isRecognitionAvailable / Play Store speech pack -->
         <package android:name="com.google.android.tts" />
         <package android:name="com.google.android.googlequicksearchbox" />
@@ -64,6 +69,9 @@
         <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>
         <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <!-- 0.10.95 F-Zone Bluetooth button: lets it open the Bluetooth settings page -->
+        <intent><action android:name="android.settings.BLUETOOTH_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.SETTINGS" /></intent>
         <!-- 0.10.59: fallback speak-now activity; required or resolveActivity is false on API 30+ -->
         <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
     </queries>
@@ -101,6 +109,10 @@
             android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:windowSoftInputMode="stateHidden|adjustPan" />
+        <!-- 0.10.96 A25 kids splash / picker (Code's video design). Opened by MainActivity on the A25 only. -->
+        <activity android:name=".KidsSplashActivity" android:exported="false" android:launchMode="singleTask"
+            android:excludeFromRecents="true" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <!-- 0.10.30: extra home-screen icons. Each opens CodeAque and asks for the parent PIN, then goes to Adult mode
              or Settings. MainActivity turns both off while Lock Mode is on and back on when it is turned off. -->
         <activity-alias android:name=".AdultAlias" android:targetActivity=".MainActivity" android:exported="true"
