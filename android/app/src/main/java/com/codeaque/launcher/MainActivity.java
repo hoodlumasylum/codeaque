@@ -35,7 +35,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     private final Map<String, Integer> sounds = new HashMap<>();
     private final Map<String, Boolean> installedCache = new HashMap<>();
     private SharedPreferences prefs;
-    // 0.10.34 / 0.10.37: Roblox explore list. Kids / Kids 12+ show a filtered feed (official short list if ratings fail).
+    // Live Roblox feed. Explore sorts, then omni-search cursors. Kids / Kids 12+ stay age-filtered.
     private List<Catalog.Item> robloxItems;
     private List<RobloxDiscover.Game> robloxGames;
     private final java.util.ArrayList<String> storeQueue = new java.util.ArrayList<>();
@@ -54,9 +54,15 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     private NovaView nova;
     private boolean startupReady;
     private String pendingAnimPath;
-    private String robloxSession = "", robloxToken = "";
-    private boolean robloxOn, robloxLoading, robloxRatingsOk, timeUpScreen;
-    private long robloxMoreAt;
+    private String robloxSession = "", robloxSortId = "", robloxNote = "";
+    private RobloxDiscover.Feed robloxFeed;
+    private boolean robloxOn, robloxLoading, robloxRatingsOk, robloxReplace, robloxResetScroll, timeUpScreen;
+    private int robloxGen, robloxAuto;
+    private long robloxReadyAt;
+    private RobloxDiscover.Feed searchRbxFeed;
+    private boolean searchRbxLoading;
+    private int searchRbxGen;
+    private long searchRbxAt;
     private Catalog.Item pendingPlay;
     private boolean pinDialogOpen;
 
@@ -2472,10 +2478,30 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             robloxOn = true;
             refreshRoblox();
         } else if (nearEnd) {
-            if (prefs.getBoolean("kidsMode", false) && !robloxRatingsOk) return;  // official short list: do not append unfiltered pages
+            robloxAuto = 0;
             loadMoreRoblox();
         }
     }
+
+    @Override public void robloxCategory(String sortId) {
+        String id = sortId == null ? "" : sortId;
+        boolean healthy = robloxFeed != null && robloxFeed.open && (robloxNote == null || robloxNote.isEmpty());
+        if (id.equals(robloxSortId) && healthy && !robloxLoading) return;
+        robloxSortId = id;
+        robloxGen++;
+        robloxSession = RobloxDiscover.newSession();
+        robloxFeed = id.isEmpty() ? RobloxDiscover.begin(robloxSession) : RobloxDiscover.beginCategory(robloxSession, id);
+        robloxReplace = true;
+        robloxResetScroll = true;
+        robloxAuto = 0;
+        robloxNote = "Loading Roblox games…";
+        robloxLoading = false;
+        robloxReadyAt = 0;
+        if (view != null) view.invalidate();
+        pullRoblox(true);
+    }
+
+    @Override public String robloxCategoryId() { return robloxSortId == null ? "" : robloxSortId; }
 
     private File robloxCacheFile() { return new File(getFilesDir(), RobloxDiscover.CACHE_NAME); }
 
@@ -2500,7 +2526,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     }
 
     private void refreshRoblox() {
-        if (robloxLoading) return;
+        if (robloxLoading && robloxFeed != null && robloxFeed.open) return;
         boolean kids = prefs.getBoolean("kidsMode", false);
         if (robloxItems == null || robloxItems.isEmpty()) {
             List<RobloxDiscover.Game> cached = RobloxDiscover.loadGames(robloxCacheFile());
@@ -2512,77 +2538,95 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
                 showRoblox(shown);
             }
         }
-        // 0.10.35: always try the public explore API. online() can be stale or wrong on some phones,
+        // Always try the public APIs. online() can be stale or wrong on some phones,
         // and skipping the fetch was leaving Roblox Mode on the official 12-game list.
+        robloxGen++;
+        robloxSortId = "";
         robloxSession = RobloxDiscover.newSession();
-        robloxToken = "";
-        robloxLoading = true;
-        final String session = robloxSession;
-        final boolean lookup = kids;
-        new Thread(() -> {
-            RobloxDiscover.Page page;
-            try { page = RobloxDiscover.fetchPage(session, "", lookup); }
-            catch (Exception e) { page = new RobloxDiscover.Page(new java.util.ArrayList<RobloxDiscover.Game>(), ""); }
-            final RobloxDiscover.Page got = page;
-            runOnUiThread(() -> {
-                robloxLoading = false;
-                boolean ok = !prefs.getBoolean("kidsMode", false) || RobloxDiscover.hasUsableRatings(got.games);
-                if (!got.games.isEmpty() && ok) {
-                    robloxRatingsOk = true;
-                    robloxToken = got.nextToken;
-                    robloxGames = got.games;
-                    List<Catalog.Item> shown = applyRobloxFilter(got.games, true);
-                    if (shown.isEmpty() && !got.nextToken.isEmpty()) { loadMoreRoblox(); return; }
-                    showRoblox(shown.isEmpty() ? RobloxDiscover.fallback() : shown);
-                    RobloxDiscover.saveGames(robloxCacheFile(), got.games);
-                } else if (prefs.getBoolean("kidsMode", false)) {
-                    robloxRatingsOk = false;
-                    robloxToken = "";
-                    robloxGames = null;
-                    showRoblox(RobloxDiscover.fallback());  // never show an unfiltered Kids feed
-                } else if (!got.items.isEmpty()) {
-                    robloxRatingsOk = true;
-                    robloxToken = got.nextToken;
-                    robloxGames = got.games;
-                    showRoblox(got.items);
-                    RobloxDiscover.saveGames(robloxCacheFile(), got.games);
-                } else if (robloxItems == null || robloxItems.isEmpty()) {
-                    List<Catalog.Item> cached = RobloxDiscover.loadCache(robloxCacheFile());
-                    showRoblox(cached.isEmpty() ? RobloxDiscover.fallback() : cached);
-                }
-            });
-        }, "codeaque-roblox").start();
+        robloxFeed = RobloxDiscover.begin(robloxSession);
+        robloxResetScroll = false;
+        robloxReplace = robloxGames == null || robloxGames.isEmpty();
+        robloxAuto = 0;
+        robloxNote = "";
+        robloxReadyAt = 0;
+        pullRoblox(true);
     }
 
     private void loadMoreRoblox() {
-        if (robloxLoading || robloxToken == null || robloxToken.isEmpty()) return;
-        if (prefs.getBoolean("kidsMode", false) && !robloxRatingsOk) return;
+        if (robloxFeed == null || !robloxFeed.open) return;
+        if (robloxLoading) return;
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - robloxMoreAt < 2500) return;   // onDraw can be near the end every frame
-        robloxMoreAt = now;
+        if (now < robloxReadyAt) return;   // onDraw can be near the end every frame; 429s wait longer
+        pullRoblox(false);
+    }
+
+    /** Fetch the feed's next public page off the UI thread. replace swaps the row once games arrive. */
+    private void pullRoblox(final boolean replace) {
+        if (robloxLoading) return;
+        if (robloxFeed == null || !robloxFeed.open) return;
         robloxLoading = true;
-        final String session = robloxSession, token = robloxToken;
+        final int gen = robloxGen;
+        final RobloxDiscover.Feed feed = robloxFeed;
         final boolean lookup = prefs.getBoolean("kidsMode", false);
+        final boolean swap = replace || robloxReplace;
         new Thread(() -> {
-            RobloxDiscover.Page page;
-            try { page = RobloxDiscover.fetchPage(session, token, lookup); }
-            catch (Exception e) { page = new RobloxDiscover.Page(new java.util.ArrayList<RobloxDiscover.Game>(), ""); }
-            final RobloxDiscover.Page got = page;
-            runOnUiThread(() -> {
-                robloxLoading = false;
-                boolean ok = !prefs.getBoolean("kidsMode", false) || RobloxDiscover.hasUsableRatings(got.games);
-                if (!got.games.isEmpty() && ok) {
-                    robloxToken = got.nextToken;
-                    robloxGames = RobloxDiscover.mergeGames(robloxGames, got.games);
-                    robloxRatingsOk = true;
-                    List<Catalog.Item> shown = applyRobloxFilter(robloxGames, true);
-                    showRoblox(shown);
-                    RobloxDiscover.saveGames(robloxCacheFile(), robloxGames);
-                } else if (!got.nextToken.isEmpty() && ok) {
-                    robloxToken = got.nextToken;
-                }
-            });
-        }, "codeaque-roblox-more").start();
+            RobloxDiscover.Step step;
+            try { step = RobloxDiscover.fetch(feed); }
+            catch (Exception e) { step = RobloxDiscover.interpret(feed, 0, "", 0); }
+            if (lookup && step.http == 200 && !step.page.games.isEmpty()
+                    && !RobloxDiscover.hasUsableRatings(step.page.games)) {
+                RobloxDiscover.Page filled = RobloxDiscover.fillRatings(step.page);
+                step = new RobloxDiscover.Step(step.feed, filled, step.http);
+            }
+            final RobloxDiscover.Step got = step;
+            runOnUiThread(() -> applyRobloxStep(gen, got, swap));
+        }, "codeaque-roblox").start();
+    }
+
+    private void applyRobloxStep(int gen, RobloxDiscover.Step got, boolean swap) {
+        if (gen != robloxGen || got == null || got.feed == null) return;
+        if (!got.feed.sessionId.equals(robloxSession)) return;
+        robloxLoading = false;
+        robloxFeed = got.feed;
+        robloxNote = got.feed.note == null ? "" : got.feed.note;
+        int wait = got.feed.waitMs <= 0 ? RobloxDiscover.PAGE_WAIT_MS : got.feed.waitMs;
+        robloxReadyAt = android.os.SystemClock.uptimeMillis() + wait;
+        boolean kids = prefs.getBoolean("kidsMode", false);
+        int profile = robloxProfile();
+        java.util.List<RobloxDiscover.Game> accepted = got.http == 200
+                ? RobloxDiscover.keep(got.page.games, profile) : new java.util.ArrayList<RobloxDiscover.Game>();
+        if (kids && got.http == 200 && !got.page.games.isEmpty() && !RobloxDiscover.hasUsableRatings(got.page.games))
+            accepted = new java.util.ArrayList<RobloxDiscover.Game>();   // never append an unrated Kids page
+        boolean showed = false;
+        if (!accepted.isEmpty()) {
+            java.util.List<RobloxDiscover.Game> base = swap ? new java.util.ArrayList<RobloxDiscover.Game>() : robloxGames;
+            robloxGames = RobloxDiscover.mergeGames(base, accepted);
+            robloxRatingsOk = !kids || RobloxDiscover.hasUsableRatings(robloxGames);
+            java.util.List<Catalog.Item> shown = applyRobloxFilter(robloxGames, robloxRatingsOk || !kids);
+            if (!shown.isEmpty()) {
+                showRoblox(shown);
+                showed = true;
+                if (robloxResetScroll && view != null) { view.resetRowScroll(); robloxResetScroll = false; }
+                robloxReplace = false;
+            }
+            if (robloxSortId.isEmpty()) {
+                final java.util.List<RobloxDiscover.Game> snap = RobloxDiscover.cap(robloxGames, 160);
+                final java.io.File file = robloxCacheFile();
+                new Thread(() -> RobloxDiscover.saveGames(file, snap), "codeaque-roblox-cache").start();
+            }
+        } else if (robloxItems == null || robloxItems.isEmpty()) {
+            java.util.List<Catalog.Item> cached = RobloxDiscover.loadCache(robloxCacheFile());
+            showRoblox(cached.isEmpty() ? RobloxDiscover.fallback() : cached);
+        }
+        if (view != null) view.invalidate();
+        boolean thin = robloxGames == null || RobloxDiscover.keep(robloxGames, profile).size() < 8;
+        if (got.http == 200 && got.feed.open && accepted.isEmpty() && thin && robloxAuto < 12) {
+            robloxAuto++;
+            robloxReadyAt = android.os.SystemClock.uptimeMillis();
+            pullRoblox(robloxReplace);
+        } else if (showed) {
+            robloxAuto = 0;
+        }
     }
 
     @Override public void leaveBoxSet() {
@@ -2612,6 +2656,8 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
 
     /** 0.10.9: grown-up note under an empty Dreamcast / PSP section (never in Kids mode). */
     @Override public String scanNote(String catId) {
+        if (("kroblox".equals(catId) || "roblox".equals(catId)) && robloxNote != null && !robloxNote.isEmpty())
+            return robloxNote;
         if ("ksearch".equals(catId) && searchStatus != null && !searchStatus.isEmpty()) return searchStatus;
         if (catId != null && browseRetry.contains(catId)) return "Couldn't load more games, tap to retry";
         if (prefs.getBoolean("kidsMode", false)) return null;
@@ -4166,6 +4212,7 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             lastSearchItems.addAll(installed);
             searchStatus = "";
             searchPlayFailed = false;
+            searchRbxFeed = null;
             if (view != null) view.replaceRow("ksearch", lastSearchItems);
             return;
         }
@@ -4190,19 +4237,39 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             final java.util.List<PlaySearch.Hit> hits = play;
             final boolean netFail = failed && (hits == null || hits.isEmpty());
             final boolean playFail = failed;
+            RobloxDiscover.Feed rbxFeed = RobloxDiscover.beginSearch(RobloxDiscover.newSession(), q.trim());
+            RobloxDiscover.Step rbxStep = RobloxDiscover.fetch(rbxFeed);
+            final java.util.List<RobloxDiscover.Game> rbxGames = rbxStep.http == 200 ? rbxStep.page.games : new java.util.ArrayList<RobloxDiscover.Game>();
+            final RobloxDiscover.Feed rbxNext = rbxStep.feed;
             runOnUiThread(() -> {
                 if (gen != searchGen) return;
                 java.util.List<Catalog.Item> merged = PlaySearch.merge(kidsInstalledMatches(q), hits, KidsPlay.searchItems(q, max));
+                addRobloxHits(merged, rbxGames);
+                searchRbxFeed = rbxNext;
                 lastSearchItems.clear();
                 lastSearchItems.addAll(merged);
-                searchPlayFailed = playFail;
+                searchPlayFailed = playFail && merged.isEmpty();
                 if (netFail && merged.isEmpty()) searchStatus = "Couldn't load more games, tap to retry";
-                else if (playFail) searchStatus = "Couldn't load more games, tap to retry";
+                else if (playFail && merged.isEmpty()) searchStatus = "Couldn't load more games, tap to retry";
                 else if (merged.isEmpty()) searchStatus = "No games found.";
                 else searchStatus = "";
                 if (view != null) { view.replaceRow("ksearch", lastSearchItems); view.invalidate(); }
             });
         }, "kids-search").start();
+    }
+
+    /** Age-filtered Roblox experiences appended to a Kids search row. Play merge drops items with no package. */
+    private void addRobloxHits(java.util.List<Catalog.Item> dst, java.util.List<RobloxDiscover.Game> games) {
+        if (dst == null || games == null) return;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Catalog.Item it : dst) {
+            String id = Catalog.robloxPlaceId(it);
+            if (id != null) seen.add(id);
+        }
+        for (RobloxDiscover.Game g : RobloxDiscover.keep(games, robloxProfile())) {
+            if (g == null || g.placeId == null || !seen.add(g.placeId)) continue;
+            dst.add(g.item());
+        }
     }
 
     /** Installed games allowed in the current Kids / Kids 12+ profile, matching the query (empty query = all of them). */
@@ -4297,6 +4364,10 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
 
     @Override public void kidsSearchMore() {
         if (!prefs.getBoolean("kidsMode", false)) return;
+        if (searchQuery != null && !searchQuery.trim().isEmpty()) {
+            loadMoreSearchRoblox();
+            if (searchChip == null || searchChip.isEmpty()) return;
+        }
         if (searchChip == null || searchChip.isEmpty()) return;
         final int max = KidsPlay.maxPegi(kids12());
         java.util.List<Catalog.Item> more = KidsPlay.chipItems(searchChip, max, searchMoreOffset, KidsPlay.PAGE);
@@ -4314,6 +4385,36 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
             lastSearchItems.add(it);
         }
         if (view != null) { view.replaceRow("ksearch", lastSearchItems); view.invalidate(); }
+    }
+
+    private void loadMoreSearchRoblox() {
+        if (searchRbxLoading || searchRbxFeed == null || !searchRbxFeed.open) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now < searchRbxAt) return;
+        searchRbxLoading = true;
+        searchRbxAt = now + RobloxDiscover.PAGE_WAIT_MS;
+        final int gen = searchGen;
+        final RobloxDiscover.Feed feed = searchRbxFeed;
+        new Thread(() -> {
+            RobloxDiscover.Step step;
+            try { step = RobloxDiscover.fetch(feed); }
+            catch (Exception e) { step = RobloxDiscover.interpret(feed, 0, "", 0); }
+            final RobloxDiscover.Step got = step;
+            runOnUiThread(() -> {
+                searchRbxLoading = false;
+                if (gen != searchGen || got == null || got.feed == null) return;
+                searchRbxFeed = got.feed;
+                int wait = got.feed.waitMs <= 0 ? RobloxDiscover.PAGE_WAIT_MS : got.feed.waitMs;
+                searchRbxAt = android.os.SystemClock.uptimeMillis() + wait;
+                if (got.http != 200 || got.page.games.isEmpty()) {
+                    if (got.http != 200 && lastSearchItems.isEmpty()) searchStatus = "Couldn't load more games, tap to retry";
+                    if (view != null) view.invalidate();
+                    return;
+                }
+                addRobloxHits(lastSearchItems, got.page.games);
+                if (view != null) { view.replaceRow("ksearch", lastSearchItems); view.invalidate(); }
+            });
+        }, "kids-search-roblox").start();
     }
 
     private android.widget.EditText buildKidsSearchField() {

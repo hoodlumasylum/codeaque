@@ -726,6 +726,77 @@ public class CatalogTest {
         check(RobloxDiscover.filter(loaded, RobloxDiscover.Profile.KIDS).size() == 1
                 && RobloxDiscover.filter(loaded, RobloxDiscover.Profile.KIDS_12).size() == 4, "rated cache filter");
         cache.delete();
+        robloxFeedChecks();
+    }
+
+    /** Live cursor: explore sorts, then omni-search seeds, category content, 429 keeps the cursor. No network. */
+    static void robloxFeedChecks() {
+        check(RobloxDiscover.OMNI_SEARCH.startsWith("https://apis.roblox.com/search-api/"), "omni search host");
+        check(RobloxDiscover.EXPLORE_CONTENT.startsWith("https://apis.roblox.com/explore-api/"), "sort content host");
+        check(RobloxDiscover.CHIPS.length >= 8 && RobloxDiscover.CHIPS[0].id.isEmpty()
+                && "All".equals(RobloxDiscover.CHIPS[0].label), "category chips start with All");
+        RobloxDiscover.Feed all = RobloxDiscover.begin("sess");
+        String first = RobloxDiscover.nextUrl(all);
+        check(first.startsWith(RobloxDiscover.EXPLORE_SORTS) && first.contains("sessionId=sess") && !first.contains("sortsPageToken"), "feed starts on explore");
+        String sorts = "{\"nextSortsPageToken\":\"page-2\",\"sorts\":[{\"contentType\":\"Games\",\"sortId\":\"top-trending\",\"games\":["
+                + "{\"rootPlaceId\":10,\"name\":\"Min\",\"contentMaturity\":\"minimal\",\"minimumAge\":0},"
+                + "{\"rootPlaceId\":17,\"name\":\"Adult\",\"contentMaturity\":\"restricted\",\"minimumAge\":17}"
+                + "]}]}";
+        RobloxDiscover.Step step = RobloxDiscover.interpret(all, 200, sorts, 0);
+        check(step.page.games.size() == 2 && step.feed.open && step.feed.sortsOpen
+                && "page-2".equals(step.feed.sortsToken) && step.feed.sessionId.equals("sess"), "sorts page keeps cursor");
+        check(RobloxDiscover.nextUrl(step.feed).contains("sortsPageToken="), "second sorts url");
+        RobloxDiscover.Step doneSorts = RobloxDiscover.interpret(step.feed, 200,
+                "{\"sorts\":[{\"contentType\":\"Games\",\"sortId\":\"top-playing-now\",\"games\":[{\"rootPlaceId\":11,\"name\":\"Next\",\"contentMaturity\":\"mild\"}]}]}", 0);
+        check(!doneSorts.feed.sortsOpen && doneSorts.feed.open && doneSorts.feed.query.isEmpty()
+                && doneSorts.feed.seed == 0 && doneSorts.page.games.size() == 1, "sorts end continues into search seeds");
+        String seedUrl = RobloxDiscover.nextUrl(doneSorts.feed);
+        check(seedUrl.startsWith(RobloxDiscover.OMNI_SEARCH) && seedUrl.contains("searchQuery=a") && seedUrl.contains("pageType=Game"), "first seed is a");
+        String searchJson = "{\"nextPageToken\":\"s-2\",\"searchResults\":["
+                + "{\"contentGroupType\":\"User\",\"contents\":[{\"name\":\"Not a game\",\"rootPlaceId\":1}]},"
+                + "{\"contentGroupType\":\"Game\",\"contents\":["
+                + "{\"rootPlaceId\":42,\"universeId\":420,\"name\":\"Searched\",\"contentMaturity\":\"minimal\",\"ageRecommendationDisplayName\":\"Maturity: Minimal\",\"minimumAge\":0,\"isSponsored\":false},"
+                + "{\"rootPlaceId\":43,\"name\":\"Ad\",\"contentMaturity\":\"minimal\",\"isSponsored\":true},"
+                + "{\"rootPlaceId\":44,\"name\":\"Paid\",\"contentMaturity\":\"minimal\",\"isPaidAccess\":true}"
+                + "]},"
+                + "{\"contentGroupType\":\"Game\",\"contents\":[{\"rootPlaceId\":45,\"name\":\"Mild Hit\",\"contentMaturity\":\"mild\",\"minimumAge\":0}]}"
+                + "]}";
+        RobloxDiscover.Step searched = RobloxDiscover.interpret(doneSorts.feed, 200, searchJson, 0);
+        check(searched.page.games.size() == 2 && "42".equals(searched.page.games.get(0).placeId)
+                && "s-2".equals(searched.feed.searchToken) && searched.feed.open, "search skips users, ads and paid");
+        check(RobloxDiscover.keep(searched.page.games, RobloxDiscover.Profile.KIDS).size() == 1
+                && RobloxDiscover.keep(searched.page.games, RobloxDiscover.Profile.KIDS_12).size() == 2, "search age filter");
+        RobloxDiscover.Step limited = RobloxDiscover.interpret(searched.feed, 429, "", 4000);
+        check(limited.feed.open && "s-2".equals(limited.feed.searchToken) && limited.page.games.isEmpty()
+                && limited.feed.waitMs == 4000 && limited.feed.note.toLowerCase(java.util.Locale.ROOT).contains("busy"), "429 keeps the cursor");
+        check(RobloxDiscover.nextUrl(limited.feed).contains("pageToken="), "retry uses the same search cursor");
+        RobloxDiscover.Step offline = RobloxDiscover.interpret(limited.feed, 0, "", 0);
+        check(offline.feed.open && "s-2".equals(offline.feed.searchToken)
+                && offline.feed.note.toLowerCase(java.util.Locale.ROOT).contains("couldn't"), "offline keeps games and the cursor");
+        RobloxDiscover.Feed cat = RobloxDiscover.beginCategory("sess", "trending-in-obby-and-platformer");
+        String catUrl = RobloxDiscover.nextUrl(cat);
+        check(catUrl.startsWith(RobloxDiscover.EXPLORE_CONTENT) && catUrl.contains("sortId=trending-in-obby-and-platformer"), "category starts on sort content");
+        RobloxDiscover.Step catPage = RobloxDiscover.interpret(cat, 200,
+                "{\"games\":[{\"rootPlaceId\":77,\"name\":\"Obby\",\"contentMaturity\":\"minimal\"}]}", 0);
+        check(catPage.page.games.size() == 1 && !catPage.feed.contentOpen && catPage.feed.open
+                && "obby".equals(catPage.feed.query), "category content then that topic's search");
+        check(RobloxDiscover.nextUrl(catPage.feed).contains("searchQuery=obby"), "obby search url");
+        RobloxDiscover.Feed typed = RobloxDiscover.beginSearch("sess", "brookhaven");
+        check(RobloxDiscover.nextUrl(typed).contains("searchQuery=brookhaven"), "typed search url");
+        RobloxDiscover.Step typedEnd = RobloxDiscover.interpret(typed, 200,
+                "{\"searchResults\":[{\"contentGroupType\":\"Game\",\"contents\":[{\"rootPlaceId\":4924922222,\"name\":\"Brookhaven\",\"contentMaturity\":\"minimal\"}]}]}", 0);
+        check(!typedEnd.feed.open && typedEnd.page.games.size() == 1, "a search with no next token ends, it does not fall through to seeds");
+        RobloxDiscover.Step bad = RobloxDiscover.interpret(RobloxDiscover.begin("sess"), 200, "", 0);
+        check(bad.feed.open && !bad.feed.sortsOpen, "empty body moves past explore instead of sticking");
+        for (String[] row : FZone.PC_TILES)
+            check(row[0].toLowerCase(java.util.Locale.ROOT).indexOf("roblox") < 0
+                    && row[1].toLowerCase(java.util.Locale.ROOT).indexOf("roblox") < 0
+                    && row[2].toLowerCase(java.util.Locale.ROOT).indexOf("roblox") < 0, "F-Zone tiles have no Roblox");
+        for (String g : FZone.GET_GAMES)
+            check(g.toLowerCase(java.util.Locale.ROOT).indexOf("roblox") < 0, "F-Zone get-games has no Roblox");
+        check(FZone.PICKER.length == 4, "F-Zone picker stays the four Sunshine apps (0.10.95 added Hoodlum Asylum 18+)");
+        for (String[] p : FZone.PICKER)
+            for (String v : p) check(v.toLowerCase(java.util.Locale.ROOT).indexOf("roblox") < 0, "F-Zone picker has no Roblox");
     }
 
     /** 0.10.37: daily play limit, midnight reset, play start/pause. No Android. */
