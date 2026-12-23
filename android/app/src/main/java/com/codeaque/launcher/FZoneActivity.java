@@ -978,17 +978,7 @@ public class FZoneActivity extends Activity {
             tiles.add(t);
             shown++;
         }
-        for (String[] r : K56_ROBLOX) {
-            final String place = r[1];
-            FZoneGlowTile t = new FZoneGlowTile(this, r[0], r[0], false);
-            t.setAlpha(1f);
-            t.setContentDescription("Roblox " + r[0]);
-            t.setOnClickListener(v -> { feedback(v); openK56Roblox(place); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
-            if (band.getChildCount() > 0) lp.leftMargin = dp(8);
-            band.addView(t, lp);
-            tiles.add(t);
-        }
+        // 0.10.117: the six Roblox-for-boys tiles were removed from the K56 home at Code's request.
         // 0.10.113: Marvel Rivals on GeForce NOW, in the same row above the GTA tiles (K56 only).
         FZoneGlowTile mr = new FZoneGlowTile(this, "Marvel Rivals", "GeForce NOW", false);
         mr.setAlpha(1f);
