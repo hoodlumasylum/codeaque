@@ -968,7 +968,8 @@ public class FZoneActivity extends Activity {
             }
             if (f == null) continue;
             final String path = f.getAbsolutePath();
-            FZoneGlowTile t = new FZoneGlowTile(this, g[0], "PSP", false);
+            // 0.10.121 K56: real game cover art on the PSP tiles.
+            FZoneGlowTile t = new FZoneGlowTile(this, k56Cover(g[0]), "PSP");
             t.setAlpha(1f);
             t.setContentDescription("PSP " + g[0]);
             t.setOnClickListener(v -> { feedback(v); openK56Psp(path); });
@@ -980,7 +981,7 @@ public class FZoneActivity extends Activity {
         }
         // 0.10.117: the six Roblox-for-boys tiles were removed from the K56 home at Code's request.
         // 0.10.113: Marvel Rivals on GeForce NOW, in the same row above the GTA tiles (K56 only).
-        FZoneGlowTile mr = new FZoneGlowTile(this, "Marvel Rivals", "GeForce NOW", false);
+        FZoneGlowTile mr = new FZoneGlowTile(this, R.drawable.k56_cover_mr, "GeForce NOW");   // 0.10.121: cover art
         mr.setAlpha(1f);
         mr.setContentDescription("Marvel Rivals on GeForce NOW");
         mr.setOnClickListener(v -> { feedback(v); openK56Rivals(); });
@@ -991,7 +992,7 @@ public class FZoneActivity extends Activity {
         // 0.10.118 K56 only: three free-to-play GeForce NOW adventure games next to Marvel Rivals (Code's choice).
         for (String[] g : K56_GFN) {
             final String url = Catalog.gfnGame(g[1]);
-            FZoneGlowTile gt = new FZoneGlowTile(this, g[0], "GeForce NOW", false);
+            FZoneGlowTile gt = new FZoneGlowTile(this, k56Cover(g[0]), "GeForce NOW");   // 0.10.121: cover art
             gt.setAlpha(1f);
             gt.setContentDescription(g[0] + " on GeForce NOW");
             gt.setOnClickListener(v -> { feedback(v); openK56Gfn(url); });
@@ -1061,6 +1062,17 @@ public class FZoneActivity extends Activity {
             {"Where Winds Meet", "ee378cd0-f9ac-4b62-b622-4646d9f88e63"},
             {"Genshin Impact", "64cc9e92-6ad6-49b9-a335-8a579ba7b434"},
             {"Wuthering Waves", "891174c3-61a5-4b20-a3a1-adc85985708e"}};
+
+    // 0.10.121 K56: cover art for the PSP and GeForce NOW tiles.
+    private static int k56Cover(String name) {
+        if ("Tomb Raider".equals(name)) return R.drawable.k56_cover_tomb;
+        if ("Harry Potter".equals(name)) return R.drawable.k56_cover_hp;
+        if ("Assassin's Creed".equals(name)) return R.drawable.k56_cover_ac;
+        if ("Where Winds Meet".equals(name)) return R.drawable.k56_cover_wwm;
+        if ("Genshin Impact".equals(name)) return R.drawable.k56_cover_gi;
+        if ("Wuthering Waves".equals(name)) return R.drawable.k56_cover_wuwa;
+        return R.drawable.k56_cover_mr;
+    }
 
     private void openK56Rivals() { openK56Gfn(Catalog.RIVALS_GFN); }
 
@@ -1644,6 +1656,7 @@ public class FZoneActivity extends Activity {
                 if ("K56".equals(Build.MODEL)) {
                     allow.add("org.ppsspp.ppsspp"); allow.add("org.ppsspp.ppssppgold");
                     allow.add("com.android.chrome"); allow.add("com.nvidia.geforcenow");
+                    allow.add("com.google.android.gms");   // 0.10.121: Google sign-in for GeForce NOW in Chrome
                 }
                 d.setLockTaskPackages(a, allow.toArray(new String[0]));
                 if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(a, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
