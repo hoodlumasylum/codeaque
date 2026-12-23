@@ -963,7 +963,7 @@ public class FZoneActivity extends Activity {
             java.io.File f = null;
             for (java.io.File c : found) {
                 String n = c.getName().toLowerCase(Locale.ROOT);
-                for (String k : g[1].split("\\\\|")) if (n.contains(k)) { f = c; break; }
+                for (String k : g[1].split("\\|")) if (n.contains(k)) { f = c; break; }
                 if (f != null) break;
             }
             if (f == null) continue;
