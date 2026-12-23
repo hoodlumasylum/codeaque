@@ -988,6 +988,18 @@ public class FZoneActivity extends Activity {
         mlp.leftMargin = dp(8);
         band.addView(mr, mlp);
         tiles.add(mr);
+        // 0.10.118 K56 only: three free-to-play GeForce NOW adventure games next to Marvel Rivals (Code's choice).
+        for (String[] g : K56_GFN) {
+            final String url = Catalog.gfnGame(g[1]);
+            FZoneGlowTile gt = new FZoneGlowTile(this, g[0], "GeForce NOW", false);
+            gt.setAlpha(1f);
+            gt.setContentDescription(g[0] + " on GeForce NOW");
+            gt.setOnClickListener(v -> { feedback(v); openK56Gfn(url); });
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(Math.round(tw * 1.25f), th);
+            glp.leftMargin = dp(8);
+            band.addView(gt, glp);
+            tiles.add(gt);
+        }
 
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bl.bottomMargin = Math.max(dp(90), gtaH) + dp(22);
@@ -1045,15 +1057,23 @@ public class FZoneActivity extends Activity {
         } finally { android.os.StrictMode.setVmPolicy(old); }
     }
 
-    private void openK56Rivals() {
+    static final String[][] K56_GFN = {
+            {"Where Winds Meet", "ee378cd0-f9ac-4b62-b622-4646d9f88e63"},
+            {"Genshin Impact", "64cc9e92-6ad6-49b9-a335-8a579ba7b434"},
+            {"Wuthering Waves", "891174c3-61a5-4b20-a3a1-adc85985708e"}};
+
+    private void openK56Rivals() { openK56Gfn(Catalog.RIVALS_GFN); }
+
+    private void openK56Gfn(String url) {
         leaveK56Lock();
         launching = true;
         pauseMedia();
-        String url = Catalog.RIVALS_GFN;
         if (getPackageManager().getLaunchIntentForPackage("com.nvidia.geforcenow") != null) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.nvidia.geforcenow").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
             catch (Exception ignored) { }
         }
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.android.chrome").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+        catch (Exception ignored) { }
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (Exception e) { launching = false; Toast.makeText(this, "No browser to open GeForce NOW.", Toast.LENGTH_SHORT).show(); }
     }
@@ -1619,6 +1639,12 @@ public class FZoneActivity extends Activity {
                     String ime = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
                     if (ime != null && ime.contains("/")) allow.add(ime.substring(0, ime.indexOf('/')));
                 } catch (Exception ignored) { }
+                // 0.10.118 K56 only: the PSP tiles open PPSSPP and the GeForce NOW tiles open Chrome; without these
+                // the full lock refused both launches (Lock Task Mode violation), so the taps did nothing.
+                if ("K56".equals(Build.MODEL)) {
+                    allow.add("org.ppsspp.ppsspp"); allow.add("org.ppsspp.ppssppgold");
+                    allow.add("com.android.chrome"); allow.add("com.nvidia.geforcenow");
+                }
                 d.setLockTaskPackages(a, allow.toArray(new String[0]));
                 if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(a, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
                 android.content.IntentFilter hf = new android.content.IntentFilter(Intent.ACTION_MAIN);

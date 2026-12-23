@@ -215,6 +215,8 @@ public final class Catalog {
      *  game-id from GFN's own catalogue (Steam 2767030), checked 7 Nov 2026: the page is "Play Marvel Rivals | NVIDIA GeForce NOW". */
     public static final String RIVALS_GFN_ID = "4b44eb06-3d68-4ca0-92b8-ce4ffd20dff4";
     public static final String RIVALS_GFN = GFN_WEB + "/games?game-id=" + RIVALS_GFN_ID + "&utm_source=codeaque&utm_campaign=launcher";
+    /** 0.10.118: GeForce NOW web deep link for any game id (K56 free-to-play tiles). */
+    public static String gfnGame(String id) { return GFN_WEB + "/games?game-id=" + id + "&utm_source=codeaque&utm_campaign=launcher"; }
     /** Runtime-only picture: the official Steam store header for app 2767030 (never bundled). */
     public static final String RIVALS_HEADER = "https://cdn.cloudflare.steamstatic.com/steam/apps/2767030/header.jpg";
     public static final Item MARVEL_RIVALS = act("Marvel Rivals", "cloud", "gfn:rivals");

@@ -123,6 +123,36 @@ public class FZoneGlowTile extends FrameLayout {
         canvas.drawText(b, rect.centerX(), by - (bm.ascent + bm.descent) / 2f, badgeText);
     }
 
+    /** 0.10.118: game name in the middle of a K56 PSP / GeForce NOW tile (these tiles had no visible name). */
+    private void drawTitle(Canvas canvas) {
+        float w = rect.width(), h = rect.height();
+        six.setColor(0xFFFFF1CC);
+        String[] words = bigText.split(" ");
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (words.length >= 2 && bigText.length() > 9) {
+            // balance into two lines
+            int best = 1; float bd = Float.MAX_VALUE;
+            for (int k = 1; k < words.length; k++) {
+                String a = String.join(" ", java.util.Arrays.copyOfRange(words, 0, k));
+                String b = String.join(" ", java.util.Arrays.copyOfRange(words, k, words.length));
+                float d = Math.abs(a.length() - b.length());
+                if (d < bd) { bd = d; best = k; }
+            }
+            lines.add(String.join(" ", java.util.Arrays.copyOfRange(words, 0, best)));
+            lines.add(String.join(" ", java.util.Arrays.copyOfRange(words, best, words.length)));
+        } else lines.add(bigText);
+        float size = Math.min(w * 0.20f, h * 0.17f);
+        six.setTextSize(size);
+        float maxW = w * 0.86f, widest = 0;
+        for (String l : lines) widest = Math.max(widest, six.measureText(l));
+        if (widest > maxW) { size *= maxW / widest; six.setTextSize(size); }
+        Paint.FontMetrics fm = six.getFontMetrics();
+        float lh = (fm.descent - fm.ascent) * 1.02f;
+        float cy = rect.top + h * 0.40f;
+        float y0 = cy - lh * (lines.size() - 1) / 2f - (fm.ascent + fm.descent) / 2f;
+        for (int i = 0; i < lines.size(); i++) canvas.drawText(lines.get(i), rect.centerX(), y0 + i * lh, six);
+    }
+
     // 0.10.90 age lock: small red "18+" badge in the top-right corner of the tile.
     private boolean ageBadge;
     private final Paint ageFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -171,6 +201,7 @@ public class FZoneGlowTile extends FrameLayout {
         super.dispatchDraw(canvas);
         if (length <= 0) return;
         if (comingSoon) drawComingSoon(canvas);
+        else if (bigText != null && !bigText.isEmpty()) drawTitle(canvas);   // 0.10.118: PSP / GeForce NOW tile names
         canvas.drawRoundRect(rect, radius, radius, outline);
         if (ageBadge) drawAgeBadge(canvas);
         // Soft outer glow of the whole outline, gently pulsing.
