@@ -333,7 +333,7 @@ public class FZoneActivity extends Activity {
         rl.bottomMargin = dp(12);
         root.addView(row, rl);
 
-        addK56GameRows(root, screenW, screenH);   // 0.10.111: local PSP game tiles + Roblox games for boys
+        if ("K56".equals(Build.MODEL)) addK56GameRows(root, screenW, screenH, row);   // 0.10.111/112: K56 only (Frances): local PSP + Roblox tiles above the GTA tiles
 
         addTopBar(root);
 
@@ -943,43 +943,20 @@ public class FZoneActivity extends Activity {
             {"Harry Potter", "harry potter|potter"},
             {"Assassin's Creed", "assassin|creed"}};
 
-    private void addK56GameRows(FrameLayout root, int screenW, int screenH) {
-        // Roblox row down the left edge, PSP row down the right edge; both sit beside the centre logo,
-        // above the cloud tiles at the bottom.
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView lh = k56Header("ROBLOX");
-        left.addView(lh, new LinearLayout.LayoutParams(-2, -2));
-        int tw = Math.round(screenW * 0.105f);
-        int th = Math.round(screenH * 0.118f);
-        for (int i = 0; i < K56_ROBLOX.length; i += 2) {
-            LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER);
-            for (int j = i; j < i + 2 && j < K56_ROBLOX.length; j++) {
-                final String place = K56_ROBLOX[j][1];
-                FZoneGlowTile t = new FZoneGlowTile(this, K56_ROBLOX[j][0], K56_ROBLOX[j][0], false);
-                t.setAlpha(1f);
-                t.setContentDescription("Roblox " + K56_ROBLOX[j][0]);
-                t.setOnClickListener(v -> { feedback(v); openK56Roblox(place); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
-                if (j > i) lp.leftMargin = dp(6);
-                r.addView(t, lp);
-                tiles.add(t);
-            }
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-            rp.topMargin = dp(6);
-            left.addView(r, rp);
-        }
-        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP);
-        ll.leftMargin = dp(10);
-        ll.topMargin = Math.round(screenH * 0.20f);
-        root.addView(left, ll);
+    private void addK56GameRows(FrameLayout root, int screenW, int screenH, LinearLayout gtaRow) {
+        // 0.10.112: one centred row of local games (PSP tiles that exist on the device, then the Roblox games)
+        // sits ABOVE the GTA cloud tiles; the GTA row is made shorter and stays at the bottom.
+        int gtaH = Math.round(screenH * 0.19f);
+        FrameLayout.LayoutParams gp = (FrameLayout.LayoutParams) gtaRow.getLayoutParams();
+        gp.height = Math.max(dp(90), gtaH);
+        gtaRow.setLayoutParams(gp);
 
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.CENTER_HORIZONTAL);
-        right.addView(k56Header("PSP GAMES"), new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout band = new LinearLayout(this);
+        band.setOrientation(LinearLayout.HORIZONTAL);
+        band.setGravity(Gravity.CENTER);
+        int th = Math.round(screenH * 0.27f);
+        int tw = Math.round(screenW * 0.092f);
+
         java.util.List<java.io.File> found = k56PspFiles();
         int shown = 0;
         for (String[] g : K56_PSP) {
@@ -991,22 +968,30 @@ public class FZoneActivity extends Activity {
             }
             if (f == null) continue;
             final String path = f.getAbsolutePath();
-            FZoneGlowTile t = new FZoneGlowTile(this, g[0], g[0], false);
+            FZoneGlowTile t = new FZoneGlowTile(this, g[0], "PSP", false);
             t.setAlpha(1f);
             t.setContentDescription("PSP " + g[0]);
             t.setOnClickListener(v -> { feedback(v); openK56Psp(path); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(screenW * 0.17f), th);
-            lp.topMargin = dp(6);
-            right.addView(t, lp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(tw * 1.25f), th);
+            if (band.getChildCount() > 0) lp.leftMargin = dp(8);
+            band.addView(t, lp);
             tiles.add(t);
             shown++;
         }
-        if (shown > 0) {
-            FrameLayout.LayoutParams rl2 = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
-            rl2.rightMargin = dp(10);
-            rl2.topMargin = Math.round(screenH * 0.20f);
-            root.addView(right, rl2);
+        for (String[] r : K56_ROBLOX) {
+            final String place = r[1];
+            FZoneGlowTile t = new FZoneGlowTile(this, r[0], r[0], false);
+            t.setAlpha(1f);
+            t.setContentDescription("Roblox " + r[0]);
+            t.setOnClickListener(v -> { feedback(v); openK56Roblox(place); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
+            if (band.getChildCount() > 0) lp.leftMargin = dp(8);
+            band.addView(t, lp);
+            tiles.add(t);
         }
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bl.bottomMargin = Math.max(dp(90), gtaH) + dp(22);
+        root.addView(band, bl);
         android.util.Log.i("FZone", "k56 psp tiles " + shown + " of " + found.size() + " files");
     }
 
