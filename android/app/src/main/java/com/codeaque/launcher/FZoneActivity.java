@@ -989,6 +989,16 @@ public class FZoneActivity extends Activity {
             band.addView(t, lp);
             tiles.add(t);
         }
+        // 0.10.113: Marvel Rivals on GeForce NOW, in the same row above the GTA tiles (K56 only).
+        FZoneGlowTile mr = new FZoneGlowTile(this, "Marvel Rivals", "GeForce NOW", false);
+        mr.setAlpha(1f);
+        mr.setContentDescription("Marvel Rivals on GeForce NOW");
+        mr.setOnClickListener(v -> { feedback(v); openK56Rivals(); });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(Math.round(tw * 1.25f), th);
+        mlp.leftMargin = dp(8);
+        band.addView(mr, mlp);
+        tiles.add(mr);
+
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bl.bottomMargin = Math.max(dp(90), gtaH) + dp(22);
         root.addView(band, bl);
@@ -1043,6 +1053,19 @@ public class FZoneActivity extends Activity {
             android.util.Log.i("FZone", "ppsspp open failed " + e);
             try { startActivity(getPackageManager().getLaunchIntentForPackage(pkg)); } catch (Exception ignored) { launching = false; }
         } finally { android.os.StrictMode.setVmPolicy(old); }
+    }
+
+    private void openK56Rivals() {
+        leaveK56Lock();
+        launching = true;
+        pauseMedia();
+        String url = Catalog.RIVALS_GFN;
+        if (getPackageManager().getLaunchIntentForPackage("com.nvidia.geforcenow") != null) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.nvidia.geforcenow").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+            catch (Exception ignored) { }
+        }
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { launching = false; Toast.makeText(this, "No browser to open GeForce NOW.", Toast.LENGTH_SHORT).show(); }
     }
 
     private boolean extras() { return prefs.getBoolean(FZone.PREF_EXTRAS, false); }
