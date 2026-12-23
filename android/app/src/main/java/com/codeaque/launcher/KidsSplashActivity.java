@@ -54,6 +54,16 @@ public class KidsSplashActivity extends Activity {
     static final float HERO_W = 246f, HERO_H = 184.2f, HERO_Y = 286f, HERO_GAP = 10f, HERO_X0 = 846f;
     static final float EMB_W = 440f, EMB_CX = 1175f, EMB_BOTTOM = 716f;
 
+    // 0.10.115 Phoenix only: the six Roblox games for boys sit in a big tile row UNDER the main tiles.
+    // The splash scrolls down vertically to show them (the top bar is an endless sideways strip, so they were hard to reach there).
+    static final String[][] BOYS = {
+            {"Blox Fruits", "2753915549"}, {"Jailbreak", "606849621"}, {"BedWars", "6872265039"},
+            {"Arsenal", "286090429"}, {"Blade Ball", "13772394625"}, {"Murder Mystery 2", "142823291"}};
+    static final String[] BOYS_ICON = {"kids_boy_bloxfruits", "kids_boy_jailbreak", "kids_boy_bedwars",
+            "kids_boy_arsenal", "kids_boy_bladeball", "kids_boy_mm2"};
+    static final float BOY_ICON = 200f, BOY_STEP = 250f, BOY_Y = 800f, BOY_TITLE_Y = 772f;
+    static final float CONTENT_BOTTOM = 800f + 200f + 64f;   // icon + title under it + margin
+
     public static boolean isA25(String model) {
         return model != null && model.trim().equalsIgnoreCase("A25");
     }
@@ -423,6 +433,10 @@ public class KidsSplashActivity extends Activity {
             float tsec = (now - startNs) / 1e9f;
             float pulse = 1f + 0.028f * (float) (0.5 - 0.5 * Math.cos(2 * Math.PI * tsec / 2.0));
 
+            updateVScroll(dt, s, h);
+            int saved = c.save();
+            c.translate(0f, -scrollY);
+
             drawMarquee(c, s, w, h);
 
             // three matching hero apps in one aligned row, right of the dog
@@ -450,7 +464,117 @@ public class KidsSplashActivity extends Activity {
             p.setAlpha(255);
             c.drawBitmap(emblem, null, er, p);
 
+            drawBoys(c, s);
+            if (scrollY < 2f * s) drawScrollHint(c, s, w, tsec);
+
+            c.restoreToCount(saved);
+
             if (running) postInvalidateOnAnimation();
+        }
+
+        // ---------- 0.10.115 vertical scroll + Roblox-for-boys row under the main tiles ----------
+        float scrollY = 0f, vFling = 0f;
+        boolean vDragging;
+        float lastY;
+        Bitmap[] boyIcons;
+        final RectF[] boyRect = new RectF[BOYS.length];
+        final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint boyTitle = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF pr = new RectF();
+
+        float maxScroll(float s, int h) { return Math.max(0f, CONTENT_BOTTOM * s - h); }
+
+        void updateVScroll(float dt, float s, int h) {
+            float max = maxScroll(s, h);
+            if (!touching && vFling != 0f) {
+                scrollY += vFling * dt;
+                vFling *= (float) Math.exp(-3.0 * dt);
+                if (Math.abs(vFling) < 10f) vFling = 0f;
+            }
+            if (scrollY < 0f) { scrollY = 0f; vFling = 0f; }
+            if (scrollY > max) { scrollY = max; vFling = 0f; }
+        }
+
+        void scrollByPx(float dyPx, float s) {
+            scrollY -= dyPx;
+            float max = maxScroll(s, getHeight());
+            if (scrollY < 0f) scrollY = 0f;
+            if (scrollY > max) scrollY = max;
+        }
+
+        private void drawBoys(Canvas c, float s) {
+            if (boyIcons == null) {
+                boyIcons = new Bitmap[BOYS.length];
+                for (int i = 0; i < BOYS.length; i++) {
+                    int id = getResources().getIdentifier(BOYS_ICON[i], "drawable", a.getPackageName());
+                    boyIcons[i] = id != 0 ? BitmapFactory.decodeResource(getResources(), id) : null;
+                    boyRect[i] = new RectF();
+                }
+                boyTitle.setColor(0xFFFFE7B0);
+                boyTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                boyTitle.setTextAlign(Paint.Align.CENTER);
+                boyTitle.setShadowLayer(5f, 0f, 2f, 0xFF000000);
+            }
+            float top = DH * s;                       // the new page starts right under the first screen
+            float bottom = CONTENT_BOTTOM * s;
+            if (top - scrollY > getHeight() || bottom - scrollY < 0f) {
+                // still lay out hit rects even when off screen? no: clear them so nothing invisible can be tapped
+            }
+            // dark glass panel behind the row so the tiles read clearly over the artwork
+            float rowW = (BOYS.length - 1) * BOY_STEP + BOY_ICON;
+            float x0 = a.X(DW / 2f - rowW / 2f);
+            pr.set(x0 - 34f * s, (BOY_TITLE_Y - 46f) * s, x0 + rowW * s + 34f * s, (BOY_Y + BOY_ICON + 58f) * s);
+            panelPaint.setColor(0xB3120A22);
+            c.drawRoundRect(pr, 36f * s, 36f * s, panelPaint);
+            borderPaint.setStrokeWidth(3f * s);
+            c.drawRoundRect(pr, 36f * s, 36f * s, borderPaint);
+
+            boyTitle.setTextSize(38f * s);
+            boyTitle.setLetterSpacing(0.12f);
+            c.drawText("MORE ROBLOX GAMES", a.X(DW / 2f), BOY_TITLE_Y * s, boyTitle);
+            boyTitle.setLetterSpacing(0f);
+
+            float r = 30f * s;
+            for (int i = 0; i < BOYS.length; i++) {
+                float ix = x0 + i * BOY_STEP * s;
+                float iy = BOY_Y * s;
+                RectF rr = boyRect[i];
+                rr.set(ix, iy, ix + BOY_ICON * s, iy + BOY_ICON * s);
+                Bitmap ic = boyIcons[i];
+                if (ic != null) {
+                    BitmapShader sh = new BitmapShader(ic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    android.graphics.Matrix m = new android.graphics.Matrix();
+                    m.setScale(rr.width() / ic.getWidth(), rr.height() / ic.getHeight());
+                    m.postTranslate(rr.left, rr.top);
+                    sh.setLocalMatrix(m);
+                    tilePaint.setShader(sh);
+                    c.drawRoundRect(rr, r, r, tilePaint);
+                    tilePaint.setShader(null);
+                } else {
+                    tilePaint.setColor(0xFF2A1B4A);
+                    c.drawRoundRect(rr, r, r, tilePaint);
+                }
+                borderPaint.setStrokeWidth(4f * s);
+                c.drawRoundRect(rr, r, r, borderPaint);
+                // include the title under the icon in the tap target
+                rr.bottom = iy + (BOY_ICON + 50f) * s;
+                rr.offset(0f, -scrollY);             // hit rects are in screen coordinates
+                labelPaint.setTextSize(30f * s);
+                c.drawText(BOYS[i][0], ix + BOY_ICON * s / 2f, iy + (BOY_ICON + 40f) * s, labelPaint);
+            }
+        }
+
+        private void drawScrollHint(Canvas c, float s, int w, float tsec) {
+            float bob = 5f * s * (float) Math.sin(2 * Math.PI * tsec / 1.4);
+            float cx = a.X(DW / 2f), cy = (DH - 26f) * s + bob;
+            borderPaint.setStrokeWidth(5f * s);
+            borderPaint.setStrokeCap(Paint.Cap.ROUND);
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(cx - 22f * s, cy - 9f * s);
+            path.lineTo(cx, cy + 9f * s);
+            path.lineTo(cx + 22f * s, cy - 9f * s);
+            c.drawPath(path, borderPaint);
+            borderPaint.setStrokeCap(Paint.Cap.BUTT);
         }
 
         private void drawMarquee(Canvas c, float s, int w, int h) {
@@ -522,8 +646,8 @@ public class KidsSplashActivity extends Activity {
             float s = a.scale();
             int act = e.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
-                downX = lastX = e.getX(); downY = e.getY();
-                dragging = false; touching = true; flingV = 0f;
+                downX = lastX = e.getX(); downY = lastY = e.getY();
+                dragging = false; vDragging = false; touching = true; flingV = 0f; vFling = 0f;
                 inBand = downY < 185f * s;
                 if (vt != null) vt.recycle();
                 vt = android.view.VelocityTracker.obtain();
@@ -532,11 +656,16 @@ public class KidsSplashActivity extends Activity {
             }
             if (vt != null) vt.addMovement(e);
             if (act == MotionEvent.ACTION_MOVE) {
-                if (inBand) {
-                    if (!dragging && Math.abs(e.getX() - downX) > slop) dragging = true;
+                float mdx = e.getX() - downX, mdy = e.getY() - downY;
+                if (!dragging && !vDragging && Math.abs(mdy) > slop && Math.abs(mdy) > Math.abs(mdx)) vDragging = true;
+                if (vDragging) {
+                    scrollByPx(e.getY() - lastY, s);
+                } else if (inBand) {
+                    if (!dragging && Math.abs(mdx) > slop) dragging = true;
                     if (dragging) offsetTop -= (e.getX() - lastX) / s;
                 }
                 lastX = e.getX();
+                lastY = e.getY();
                 return true;
             }
             if (act == MotionEvent.ACTION_CANCEL) {
@@ -548,6 +677,15 @@ public class KidsSplashActivity extends Activity {
             touching = false;
             resumeNs = System.nanoTime() + 2000000000L;
             float x = e.getX(), y = e.getY();
+            if (vDragging || (!dragging && Math.abs(y - downY) > slop && Math.abs(y - downY) > Math.abs(x - downX))) {
+                if (!vDragging) scrollByPx(y - downY, s);
+                if (vDragging && vt != null) {
+                    vt.computeCurrentVelocity(1000);
+                    vFling = Math.max(-4000f, Math.min(4000f, -vt.getYVelocity()));
+                }
+                if (vt != null) { vt.recycle(); vt = null; }
+                return true;
+            }
             // a swipe on the tile strip whose MOVE events were dropped (e.g. adb input swipe) still scrolls, never taps
             if (inBand && !dragging && Math.abs(x - downX) > slop) {
                 offsetTop -= (x - lastX) / s;
@@ -563,12 +701,19 @@ public class KidsSplashActivity extends Activity {
                 return true;
             }
             if (vt != null) { vt.recycle(); vt = null; }
+            // taps: the Roblox-for-boys tiles under the main tiles (hit rects already shifted by the scroll)
+            if (scrollY > 0f) {
+                for (int i = 0; i < boyRect.length; i++) {
+                    if (boyRect[i] != null && boyRect[i].contains(x, y)) { a.openRoblox(BOYS[i][1]); return true; }
+                }
+            }
             // taps: hero cards (card and its PLAY pill are one target) - never blocked by drag logic
-            if (ytRect.contains(x, y)) { a.openYoutubeKids(); return true; }
-            if (haRect.contains(x, y)) { a.openRoblox(HOODLUM_PLACE); return true; }
-            if (logoRect.contains(x, y)) { a.launchCairo(); return true; }
+            float cy = y + scrollY;   // hero rects are in unscrolled content coordinates
+            if (ytRect.contains(x, cy)) { a.openYoutubeKids(); return true; }
+            if (haRect.contains(x, cy)) { a.openRoblox(HOODLUM_PLACE); return true; }
+            if (logoRect.contains(x, cy)) { a.launchCairo(); return true; }
             for (int i = tileCount - 1; i >= 0; i--) {
-                if (tileRect[i].contains(x, y)) { a.openRoblox(RobloxCatalog.place(tileIdx[i])); return true; }
+                if (tileRect[i].contains(x, cy)) { a.openRoblox(RobloxCatalog.place(tileIdx[i])); return true; }
             }
             return true;
         }
