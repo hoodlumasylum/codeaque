@@ -58,6 +58,21 @@ public class KidsSplashActivity extends Activity {
         return model != null && model.trim().equalsIgnoreCase("A25");
     }
 
+    /** 0.10.110: the Phoenix Kids splash is also the Home screen on Phoenix's iPhone clone
+     *  (model "CodeAque Ruby" / "CodeAque_Ruby"), or on any kids-mode device set to the Phoenix theme / layout.
+     *  F-Zone devices (K56) never get it: callers check F-Zone first. */
+    public static boolean isPhoenixKids(String model, String product, boolean kidsMode, String theme, String portraitLayout) {
+        if (isA25(model)) return true;
+        if (isRuby(model) || isRuby(product)) return true;
+        return kidsMode && ("phoenix".equalsIgnoreCase(theme) || "phoenix".equalsIgnoreCase(portraitLayout));
+    }
+
+    static boolean isRuby(String s) {
+        if (s == null) return false;
+        String m = s.trim().replace('_', ' ');
+        return m.equalsIgnoreCase("CodeAque Ruby");
+    }
+
     SharedPreferences prefs;
     private FrameLayout root;
     private ImageView poster;

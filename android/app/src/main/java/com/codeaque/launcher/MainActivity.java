@@ -3132,10 +3132,11 @@ public class MainActivity extends Activity implements HomeView.Host, ArtLoader.L
     }
     /** 0.10.96: on the A25 the Home screen is the kids video splash / picker (unless the gear opened full CodeAque). */
     private boolean kidsSplashGo() {
-        if (!KidsSplashActivity.isA25(android.os.Build.MODEL)) return false;
+        if (fzoneDevice() || prefs.getBoolean(FZone.PREF_BOOT, false)) return false;   // K56 F-Zone stays as it is
+        if (!KidsSplashActivity.isPhoenixKids(android.os.Build.MODEL, android.os.Build.PRODUCT,
+                prefs.getBoolean("kidsMode", false), prefs.getString("theme", ""), prefs.getString("portraitLayout", ""))) return false;
         if (!prefs.getBoolean(KidsSplashActivity.PREF_ON, true)) return false;
         if (KidsSplashActivity.away) return false;
-        if (prefs.getBoolean(FZone.PREF_BOOT, false)) return false;
         startActivity(new Intent(this, KidsSplashActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         overridePendingTransition(0, 0);
         return true;
