@@ -61,8 +61,12 @@ public class KidsSplashActivity extends Activity {
             {"Arsenal", "286090429"}, {"Blade Ball", "13772394625"}, {"Murder Mystery 2", "142823291"}};
     static final String[] BOYS_ICON = {"kids_boy_bloxfruits", "kids_boy_jailbreak", "kids_boy_bedwars",
             "kids_boy_arsenal", "kids_boy_bladeball", "kids_boy_mm2"};
-    static final float BOY_ICON = 200f, BOY_STEP = 250f, BOY_Y = 800f, BOY_TITLE_Y = 772f;
-    static final float CONTENT_BOTTOM = 800f + 200f + 64f;   // icon + title under it + margin
+    // 0.10.116: compact 3-column x 2-row grid that fits fully on the 720-high screen when scrolled down
+    // (the 0.10.115 single row of 200px tiles ran to the bottom edge and under the side navigation bar).
+    static final float BOY_ICON = 150f, BOY_COL = 250f, BOY_ROW = 196f, BOY_Y = 766f, BOY_TITLE_Y = 752f;
+    static final int BOY_COLS = 3;
+    static final float BOY_PAGE_TOP = 738f;                                  // top of the dark backdrop of the new page
+    static final float CONTENT_BOTTOM = BOY_Y + BOY_ROW + BOY_ICON + 34f + 16f;  // second row icon + label + margin
 
     public static boolean isA25(String model) {
         return model != null && model.trim().equalsIgnoreCase("A25");
@@ -521,23 +525,28 @@ public class KidsSplashActivity extends Activity {
                 // still lay out hit rects even when off screen? no: clear them so nothing invisible can be tapped
             }
             // dark glass panel behind the row so the tiles read clearly over the artwork
-            float rowW = (BOYS.length - 1) * BOY_STEP + BOY_ICON;
+            float rowW = (BOY_COLS - 1) * BOY_COL + BOY_ICON;
             float x0 = a.X(DW / 2f - rowW / 2f);
-            pr.set(x0 - 34f * s, (BOY_TITLE_Y - 46f) * s, x0 + rowW * s + 34f * s, (BOY_Y + BOY_ICON + 58f) * s);
-            panelPaint.setColor(0xB3120A22);
-            c.drawRoundRect(pr, 36f * s, 36f * s, panelPaint);
+            // full-width dark backdrop for the new page so the artwork does not fight the tiles
+            pr.set(-10f, BOY_PAGE_TOP * s, getWidth() + 10f, (DH + CONTENT_BOTTOM) * s);
+            panelPaint.setShader(new LinearGradient(0, BOY_PAGE_TOP * s, 0, (BOY_PAGE_TOP + 60f) * s, 0x00120A22, 0xE6120A22, Shader.TileMode.CLAMP));
+            c.drawRect(pr, panelPaint);
+            panelPaint.setShader(null);
+            pr.set(x0 - 30f * s, (BOY_TITLE_Y - 36f) * s, x0 + rowW * s + 30f * s, (CONTENT_BOTTOM - 8f) * s);
+            panelPaint.setColor(0x99120A22);
+            c.drawRoundRect(pr, 30f * s, 30f * s, panelPaint);
             borderPaint.setStrokeWidth(3f * s);
             c.drawRoundRect(pr, 36f * s, 36f * s, borderPaint);
 
-            boyTitle.setTextSize(38f * s);
+            boyTitle.setTextSize(30f * s);
             boyTitle.setLetterSpacing(0.12f);
             c.drawText("MORE ROBLOX GAMES", a.X(DW / 2f), BOY_TITLE_Y * s, boyTitle);
             boyTitle.setLetterSpacing(0f);
 
-            float r = 30f * s;
+            float r = 24f * s;
             for (int i = 0; i < BOYS.length; i++) {
-                float ix = x0 + i * BOY_STEP * s;
-                float iy = BOY_Y * s;
+                float ix = x0 + (i % BOY_COLS) * BOY_COL * s;
+                float iy = (BOY_Y + (i / BOY_COLS) * BOY_ROW) * s;
                 RectF rr = boyRect[i];
                 rr.set(ix, iy, ix + BOY_ICON * s, iy + BOY_ICON * s);
                 Bitmap ic = boyIcons[i];
@@ -557,10 +566,10 @@ public class KidsSplashActivity extends Activity {
                 borderPaint.setStrokeWidth(4f * s);
                 c.drawRoundRect(rr, r, r, borderPaint);
                 // include the title under the icon in the tap target
-                rr.bottom = iy + (BOY_ICON + 50f) * s;
+                rr.bottom = iy + (BOY_ICON + 40f) * s;
                 rr.offset(0f, -scrollY);             // hit rects are in screen coordinates
-                labelPaint.setTextSize(30f * s);
-                c.drawText(BOYS[i][0], ix + BOY_ICON * s / 2f, iy + (BOY_ICON + 40f) * s, labelPaint);
+                labelPaint.setTextSize(25f * s);
+                c.drawText(BOYS[i][0], ix + BOY_ICON * s / 2f, iy + (BOY_ICON + 32f) * s, labelPaint);
             }
         }
 
