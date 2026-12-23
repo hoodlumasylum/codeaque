@@ -35,7 +35,8 @@ final class RobloxCatalog {
         "Mall Tycoon", "Zoo Tycoon", "My School Tycoon", "Horse Life", "Wild Horse Islands", "Horse World",
         "Dragon Adventures", "Fashion Famous", "Ice Cream Van Sim", "Get A Puppy!", "Shovel the Snow", "Ragdoll Soccer",
         "Basketball Legends", "Street Soccer Pro", "Golf Frenzy", "The Lanes Bowling", "WaterWorld WaterPark", "Paper Planes",
-        "Roller Training", "Steal a Brainrot"
+        "Roller Training", "Steal a Brainrot",
+        "Blox Fruits", "Jailbreak", "BedWars", "Arsenal", "Blade Ball", "Murder Mystery 2"   // 0.10.111: more games for boys
     };
 
     static final String[] PLACES = {
@@ -51,7 +52,8 @@ final class RobloxCatalog {
         "5736409216", "1128650291", "7591156407", "15696848933", "6989310863", "1185902301",
         "3475397644", "559159830", "2970570231", "127056225986787", "74196052197018", "106931373443671",
         "14259168147", "119242658671952", "8755324823", "1333478699", "106153947616190", "94877808062580",
-        "125415045928192", "109983668079237"
+        "125415045928192", "109983668079237",
+        "2753915549", "606849621", "6872265039", "286090429", "13772394625", "142823291"
     };
 
     private static final ArrayList<String> names = new ArrayList<String>();

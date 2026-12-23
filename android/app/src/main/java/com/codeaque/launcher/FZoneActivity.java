@@ -333,6 +333,8 @@ public class FZoneActivity extends Activity {
         rl.bottomMargin = dp(12);
         root.addView(row, rl);
 
+        addK56GameRows(root, screenW, screenH);   // 0.10.111: local PSP game tiles + Roblox games for boys
+
         addTopBar(root);
 
         loading = new ImageView(this);
@@ -929,6 +931,133 @@ public class FZoneActivity extends Activity {
         v.setClickable(true);
         v.setBackground(box(CARD, LINE, radius));
         v.setOnFocusChangeListener((x, f) -> x.setBackground(box(f ? CARD_HI : CARD, f ? GOLD : LINE, radius)));
+    }
+
+
+    // ---------- 0.10.111 K56: local PSP game tiles (PPSSPP) and Roblox games for boys ----------
+    static final String[][] K56_ROBLOX = {
+            {"Blox Fruits", "2753915549"}, {"Jailbreak", "606849621"}, {"BedWars", "6872265039"},
+            {"Arsenal", "286090429"}, {"Blade Ball", "13772394625"}, {"Murder Mystery 2", "142823291"}};
+    static final String[][] K56_PSP = {
+            {"Tomb Raider", "tomb raider|lara croft|tombraider"},
+            {"Harry Potter", "harry potter|potter"},
+            {"Assassin's Creed", "assassin|creed"}};
+
+    private void addK56GameRows(FrameLayout root, int screenW, int screenH) {
+        // Roblox row down the left edge, PSP row down the right edge; both sit beside the centre logo,
+        // above the cloud tiles at the bottom.
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView lh = k56Header("ROBLOX");
+        left.addView(lh, new LinearLayout.LayoutParams(-2, -2));
+        int tw = Math.round(screenW * 0.105f);
+        int th = Math.round(screenH * 0.118f);
+        for (int i = 0; i < K56_ROBLOX.length; i += 2) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER);
+            for (int j = i; j < i + 2 && j < K56_ROBLOX.length; j++) {
+                final String place = K56_ROBLOX[j][1];
+                FZoneGlowTile t = new FZoneGlowTile(this, K56_ROBLOX[j][0], K56_ROBLOX[j][0], false);
+                t.setAlpha(1f);
+                t.setContentDescription("Roblox " + K56_ROBLOX[j][0]);
+                t.setOnClickListener(v -> { feedback(v); openK56Roblox(place); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
+                if (j > i) lp.leftMargin = dp(6);
+                r.addView(t, lp);
+                tiles.add(t);
+            }
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
+            rp.topMargin = dp(6);
+            left.addView(r, rp);
+        }
+        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP);
+        ll.leftMargin = dp(10);
+        ll.topMargin = Math.round(screenH * 0.20f);
+        root.addView(left, ll);
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_HORIZONTAL);
+        right.addView(k56Header("PSP GAMES"), new LinearLayout.LayoutParams(-2, -2));
+        java.util.List<java.io.File> found = k56PspFiles();
+        int shown = 0;
+        for (String[] g : K56_PSP) {
+            java.io.File f = null;
+            for (java.io.File c : found) {
+                String n = c.getName().toLowerCase(Locale.ROOT);
+                for (String k : g[1].split("\\\\|")) if (n.contains(k)) { f = c; break; }
+                if (f != null) break;
+            }
+            if (f == null) continue;
+            final String path = f.getAbsolutePath();
+            FZoneGlowTile t = new FZoneGlowTile(this, g[0], g[0], false);
+            t.setAlpha(1f);
+            t.setContentDescription("PSP " + g[0]);
+            t.setOnClickListener(v -> { feedback(v); openK56Psp(path); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(screenW * 0.17f), th);
+            lp.topMargin = dp(6);
+            right.addView(t, lp);
+            tiles.add(t);
+            shown++;
+        }
+        if (shown > 0) {
+            FrameLayout.LayoutParams rl2 = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
+            rl2.rightMargin = dp(10);
+            rl2.topMargin = Math.round(screenH * 0.20f);
+            root.addView(right, rl2);
+        }
+        android.util.Log.i("FZone", "k56 psp tiles " + shown + " of " + found.size() + " files");
+    }
+
+    private TextView k56Header(String s) {
+        TextView t = text(s, 12, 0xFFFFE7B0, true);
+        t.setLetterSpacing(0.14f);
+        t.setShadowLayer(4, 0, 2, Color.BLACK);
+        return t;
+    }
+
+    private java.util.List<java.io.File> k56PspFiles() {
+        java.util.List<java.io.File> roots = new ArrayList<>();
+        roots.add(new java.io.File("/sdcard"));
+        roots.add(android.os.Environment.getExternalStorageDirectory());
+        try { return PspScan.scan(roots); } catch (Exception e) { return new ArrayList<>(); }
+    }
+
+    private void leaveK56Lock() {
+        if (!owner() && inLockTask()) { try { stopLockTask(); } catch (Exception ignored) { } }
+    }
+
+    private void openK56Roblox(String place) {
+        leaveK56Lock();
+        launching = true;   // returning home shows the splash again, like coming back from a cloud game
+        pauseMedia();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("roblox://placeId=" + place))
+                    .setPackage("com.roblox.client").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.roblox.com/games/" + place + "/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception e2) { launching = false; Toast.makeText(this, "Roblox isn't installed.", Toast.LENGTH_SHORT).show(); }
+        }
+    }
+
+    private void openK56Psp(String path) {
+        String pkg = null;
+        for (String p : new String[]{"org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"})
+            if (getPackageManager().getLaunchIntentForPackage(p) != null) { pkg = p; break; }
+        if (pkg == null) { Toast.makeText(this, "PPSSPP isn't installed.", Toast.LENGTH_SHORT).show(); return; }
+        leaveK56Lock();
+        launching = true;
+        pauseMedia();
+        android.os.StrictMode.VmPolicy old = android.os.StrictMode.getVmPolicy();
+        try {
+            android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(new java.io.File(path)), "*/*")
+                    .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (Exception e) {
+            android.util.Log.i("FZone", "ppsspp open failed " + e);
+            try { startActivity(getPackageManager().getLaunchIntentForPackage(pkg)); } catch (Exception ignored) { launching = false; }
+        } finally { android.os.StrictMode.setVmPolicy(old); }
     }
 
     private boolean extras() { return prefs.getBoolean(FZone.PREF_EXTRAS, false); }
