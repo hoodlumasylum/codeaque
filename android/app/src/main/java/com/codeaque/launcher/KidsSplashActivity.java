@@ -51,7 +51,7 @@ public class KidsSplashActivity extends Activity {
     // Design coordinates on the 1612x720 splash (equal to real px on the A25)
     static final float DW = 1612f, DH = 720f;
     static final float BAR_H = 40f, TOP_ICON = 136f, TOP_SPACING = 166f, TOP_Y = 12f, TOP_SPEED = 55f;
-    static final float HERO_W = 246f, HERO_H = 184.2f, HERO_Y = 286f, HERO_GAP = 10f, HERO_X0 = 846f;
+    static final float HERO_W = 246f, HERO_H = 184.2f, HERO_Y = 316f, HERO_GAP = 10f, HERO_X0 = 846f;   // 0.10.119: hero row moved down from 286 to leave room for the standalone game row
     static final float EMB_W = 440f, EMB_CX = 1175f, EMB_BOTTOM = 716f;
 
     public static boolean isA25(String model) {
@@ -284,6 +284,26 @@ public class KidsSplashActivity extends Activity {
         }
     }
 
+    // 0.10.119 Phoenix: compact row of standalone Android games (not Roblox places) under the infinite-scroll bar.
+    static final String[][] STANDALONE_GAMES = {
+            {"com.sega.sonicdash", "Sonic Dash"},
+            {"com.imangi.templerun2", "Temple Run 2"},
+            {"com.topfreegames.bikeracefreeworld", "Bike Race"},
+            {"com.sidhant.runny", "Runny"},
+            {"com.martinmagni.mekorama", "Mekorama"},
+    };
+    static final float SG_ICON = 76f, SG_TOP = 184f, SG_SLOT = 140f, SG_RIGHT = 1566f;
+
+    /** Opens an installed standalone game by package; does nothing harmful if it is missing. */
+    void openStandaloneGame(String pkg, String label) {
+        Intent li = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (li == null) { Toast.makeText(this, label + " isn't installed.", Toast.LENGTH_SHORT).show(); return; }
+        unpin();
+        li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try { startActivity(li); }
+        catch (Exception e) { Toast.makeText(this, "Couldn't open " + label + ".", Toast.LENGTH_SHORT).show(); }
+    }
+
     /** YouTube Kids: launcher intent, then explicit MAIN/LAUNCHER, then Play Store, then youtubekids.com. */
     void openYoutubeKids() {
         unpin();
@@ -340,6 +360,14 @@ public class KidsSplashActivity extends Activity {
         android.view.VelocityTracker vt;
         final int slop;
         final RectF logoRect = new RectF(), haRect = new RectF(), ytRect = new RectF();
+        // 0.10.119 standalone game row: only games that are installed are shown
+        String[] sgPkg = new String[0], sgLabel = new String[0];
+        Bitmap[] sgIcon = new Bitmap[0];
+        final java.util.ArrayList<RectF> sgRects = new java.util.ArrayList<RectF>();
+        final Paint sgBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint sgRing = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Path sgClip = new android.graphics.Path();
+        float sgScale = -1f;
         final RectF er = new RectF(), gr = new RectF();
         final RectF[] tileRect = new RectF[24];
         final int[] tileIdx = new int[24];
@@ -375,6 +403,62 @@ public class KidsSplashActivity extends Activity {
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setColor(0xFFF1CE7A);
             setClickable(true);
+            sgBg.setColor(0xCC140E1A);
+            sgRing.setStyle(Paint.Style.STROKE);
+            sgRing.setColor(0xFFF1CE7A);
+        }
+
+        /** Finds which standalone games are installed and renders their launcher icons once per screen scale. */
+        void buildStandalone(float s) {
+            if (sgScale == s) return;
+            sgScale = s;
+            PackageManager pm = a.getPackageManager();
+            java.util.ArrayList<String> pk = new java.util.ArrayList<String>(), lb = new java.util.ArrayList<String>();
+            java.util.ArrayList<Bitmap> ic = new java.util.ArrayList<Bitmap>();
+            int px = Math.max(48, Math.round(SG_ICON * s));
+            for (String[] g : STANDALONE_GAMES) {
+                try {
+                    if (pm.getLaunchIntentForPackage(g[0]) == null) continue;
+                    android.graphics.drawable.Drawable d = pm.getApplicationIcon(g[0]);
+                    Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+                    Canvas bc = new Canvas(b);
+                    d.setBounds(0, 0, px, px);
+                    d.draw(bc);
+                    pk.add(g[0]); lb.add(g[1]); ic.add(b);
+                } catch (Exception ignored) { }
+            }
+            sgPkg = pk.toArray(new String[0]); sgLabel = lb.toArray(new String[0]); sgIcon = ic.toArray(new Bitmap[0]);
+        }
+
+        void drawStandalone(Canvas c, float s) {
+            buildStandalone(s);
+            sgRects.clear();
+            int n = sgPkg.length;
+            if (n == 0) return;
+            float slot = SG_SLOT * s, icon = SG_ICON * s;
+            float right = a.X(SG_RIGHT);
+            float left = right - n * slot;
+            float top = SG_TOP * s;
+            float rad = icon * 0.22f;
+            sgRing.setStrokeWidth(Math.max(2f, 3f * s));
+            for (int i = 0; i < n; i++) {
+                float cx = left + slot * (i + 0.5f);
+                RectF r = new RectF(cx - icon / 2f, top, cx + icon / 2f, top + icon);
+                c.drawRoundRect(r, rad, rad, sgBg);
+                c.save();
+                sgClip.reset();
+                sgClip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+                c.clipPath(sgClip);
+                c.drawBitmap(sgIcon[i], null, r, tilePaint);
+                c.restore();
+                c.drawRoundRect(r, rad, rad, sgRing);
+                labelPaint.setTextSize(19f * s);
+                String t = sgLabel[i];
+                if (labelPaint.measureText(t) > slot - 6f * s) labelPaint.setTextSize(16f * s);
+                c.drawText(t, cx, top + icon + 24f * s, labelPaint);
+                RectF hit = new RectF(cx - slot / 2f, top - 4f * s, cx + slot / 2f, top + icon + 30f * s);
+                sgRects.add(hit);
+            }
         }
 
         void resume() { loader.resumeLoading(); running = true; lastNs = 0; if (startNs == 0) startNs = System.nanoTime(); postInvalidateOnAnimation(); }
@@ -424,6 +508,9 @@ public class KidsSplashActivity extends Activity {
             float pulse = 1f + 0.028f * (float) (0.5 - 0.5 * Math.cos(2 * Math.PI * tsec / 2.0));
 
             drawMarquee(c, s, w, h);
+
+            // 0.10.119: standalone Android games, compact row on the right just under the infinite-scroll bar
+            drawStandalone(c, s);
 
             // three matching hero apps in one aligned row, right of the dog
             float lw = HERO_W * s * pulse, lh = HERO_H * s * pulse;
@@ -567,6 +654,9 @@ public class KidsSplashActivity extends Activity {
             if (ytRect.contains(x, y)) { a.openYoutubeKids(); return true; }
             if (haRect.contains(x, y)) { a.openRoblox(HOODLUM_PLACE); return true; }
             if (logoRect.contains(x, y)) { a.launchCairo(); return true; }
+            for (int i = 0; i < sgRects.size() && i < sgPkg.length; i++) {
+                if (sgRects.get(i).contains(x, y)) { a.openStandaloneGame(sgPkg[i], sgLabel[i]); return true; }
+            }
             for (int i = tileCount - 1; i >= 0; i--) {
                 if (tileRect[i].contains(x, y)) { a.openRoblox(RobloxCatalog.place(tileIdx[i])); return true; }
             }
