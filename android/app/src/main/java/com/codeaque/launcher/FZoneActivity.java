@@ -303,7 +303,10 @@ public class FZoneActivity extends Activity {
         tiles.clear();
         for (int i = 0; i < FZone.PICKER.length; i++) {
             String[] p = FZone.PICKER[i];
-            FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], p[0]);
+            // 0.10.122 K56 (Frances): Cairo -> "GTA 5 Neo Cairo", Hoodlum Asylum -> "GTA 4 Neo Cairo" (labels only).
+            String tileLabel = "K56".equals(Build.MODEL) && "Cairo".equals(p[0]) ? "GTA 5 Neo Cairo"
+                    : "K56".equals(Build.MODEL) && "Hoodlum Asylum".equals(p[0]) ? "GTA 4 Neo Cairo" : p[0];
+            FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], tileLabel);
             btn.setContentDescription(p[0]);
             final String app = p[1];
             // 0.10.106: PIN removed on all F-Zone tiles per Code's request
@@ -969,7 +972,7 @@ public class FZoneActivity extends Activity {
             if (f == null) continue;
             final String path = f.getAbsolutePath();
             // 0.10.121 K56: real game cover art on the PSP tiles.
-            FZoneGlowTile t = new FZoneGlowTile(this, k56Cover(g[0]), "PSP");
+            FZoneGlowTile t = new FZoneGlowTile(this, k56Cover(g[0]), g[0]);   // 0.10.122: game title instead of "PSP"
             t.setAlpha(1f);
             t.setContentDescription("PSP " + g[0]);
             t.setOnClickListener(v -> { feedback(v); openK56Psp(path); });
@@ -981,7 +984,7 @@ public class FZoneActivity extends Activity {
         }
         // 0.10.117: the six Roblox-for-boys tiles were removed from the K56 home at Code's request.
         // 0.10.113: Marvel Rivals on GeForce NOW, in the same row above the GTA tiles (K56 only).
-        FZoneGlowTile mr = new FZoneGlowTile(this, R.drawable.k56_cover_mr, "GeForce NOW");   // 0.10.121: cover art
+        FZoneGlowTile mr = new FZoneGlowTile(this, R.drawable.k56_cover_mr, "Marvel Rivals");   // 0.10.122: game title
         mr.setAlpha(1f);
         mr.setContentDescription("Marvel Rivals on GeForce NOW");
         mr.setOnClickListener(v -> { feedback(v); openK56Rivals(); });
@@ -992,7 +995,7 @@ public class FZoneActivity extends Activity {
         // 0.10.118 K56 only: three free-to-play GeForce NOW adventure games next to Marvel Rivals (Code's choice).
         for (String[] g : K56_GFN) {
             final String url = Catalog.gfnGame(g[1]);
-            FZoneGlowTile gt = new FZoneGlowTile(this, k56Cover(g[0]), "GeForce NOW");   // 0.10.121: cover art
+            FZoneGlowTile gt = new FZoneGlowTile(this, k56Cover(g[0]), g[0]);   // 0.10.122: game title
             gt.setAlpha(1f);
             gt.setContentDescription(g[0] + " on GeForce NOW");
             gt.setOnClickListener(v -> { feedback(v); openK56Gfn(url); });

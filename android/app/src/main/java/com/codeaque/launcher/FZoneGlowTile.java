@@ -71,6 +71,11 @@ public class FZoneGlowTile extends FrameLayout {
         t.setText(label);
         t.setTextColor(0xFFECE9E2);
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        // 0.10.122: long game titles wrap onto at most 2 lines and shrink to fit instead of clipping.
+        t.setMaxLines(2);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            t.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         t.setLetterSpacing(0.08f);
         t.setGravity(Gravity.CENTER);
