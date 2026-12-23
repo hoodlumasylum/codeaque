@@ -29,7 +29,7 @@ import javax.crypto.spec.SecretKeySpec;
  *   {"url":"https://...","secret":"...","device":"phoenix"}
  * When the file exists, a tap POSTs {"device":"&lt;device&gt;"} signed Stripe-style:
  *   X-CodeAque-Signature: t=&lt;unix_sec&gt;,v1=&lt;lowercase hex HMAC-SHA256(secret, t + "." + body)&gt;
- * When it does not exist (any generic install), the button opens the airgpu machines page instead.
+ * When it does not exist (any generic install), nothing is sent and games launch as before.
  * Never logs the secret or the config contents.
  */
 public final class CloudBootClient {
@@ -87,13 +87,6 @@ public final class CloudBootClient {
         } finally { in.close(); }
     }
 
-    /** The Start Cloud Gaming button. */
-    public static void startPressed(final Context c) {
-        if (!hasConfig(c)) { openMachines(c); return; }
-        toast(c, STARTING);
-        send(c, false);
-    }
-
     /** Called when a cloud game tile is tapped: wake the PC if it is off while Moonlight connects. Silent, debounced. */
     public static synchronized void pingAsync(final Context c) {
         if (!hasConfig(c)) return;
@@ -103,6 +96,7 @@ public final class CloudBootClient {
         send(c.getApplicationContext() != null ? c.getApplicationContext() : c, true);
     }
 
+    @SuppressWarnings("unused")
     static void openMachines(Context c) {
         try {
             c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MACHINES_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -159,32 +153,89 @@ public final class CloudBootClient {
         } finally { con.disconnect(); }
     }
 
-    /** A big, easy-to-tap gold "Start Cloud Gaming" button. */
-    public static android.widget.TextView makeButton(final Context c) {
-        android.widget.TextView b = new android.widget.TextView(c);
-        b.setText("\u25B6  Start Cloud Gaming");
-        b.setTextColor(0xFF1A1206);
-        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        b.setGravity(android.view.Gravity.CENTER);
-        b.setSingleLine(true);
-        float d = c.getResources().getDisplayMetrics().density;
-        b.setPadding(Math.round(18 * d), Math.round(8 * d), Math.round(18 * d), Math.round(8 * d));
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFD978, 0xFFF2A93B});
-        g.setCornerRadius(22 * d);
-        g.setStroke(Math.round(2 * d), 0xFFFFF1C8);
-        b.setBackground(g);
-        b.setElevation(6 * d);
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.setContentDescription("Start Cloud Gaming");
-        b.setOnClickListener(new CloudBootClick(c));
-        return b;
-    }
-}
+    // ---------------- 0.10.109: tile tap wakes the cloud PC and launches once it is ready ----------------
 
-final class CloudBootClick implements android.view.View.OnClickListener {
-    private final Context c;
-    CloudBootClick(Context c) { this.c = c; }
-    @Override public void onClick(android.view.View v) { CloudBootClient.startPressed(c); }
+    /** Sunshine's HTTP port; open whenever the cloud PC is up and streaming is possible. */
+    public static final int SUNSHINE_PORT = 47989;
+    public static final int PROBE_TIMEOUT_MS = 1500;
+    public static final long WAIT_MAX_MS = 5 * 60_000L;
+    public static final long POLL_MS = 3000L;
+    public static final String READY = "Cloud PC ready, starting your game...";
+    public static final String GAVE_UP = "The cloud PC is taking longer than usual. Tap the game again in a moment.";
+
+    public interface Check { boolean ok(); }
+
+    private static volatile boolean waiting = false;
+
+    /** True if a TCP connection to host:port succeeds within timeoutMs. */
+    public static boolean reachable(String host, int port, int timeoutMs) {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally { try { s.close(); } catch (Exception ignored) { } }
+    }
+
+    /**
+     * Called when a cloud game tile is tapped.
+     *  - PC answers: launch runs at once on the UI thread (one short probe, normally well under a second).
+     *  - PC is off/booting and this device has cloud_boot.json: the signed wake-up webhook is sent (debounced),
+     *    a "Starting Cloud Gaming PC" message shows, and launch runs as soon as the PC answers (checked every 3 s,
+     *    up to 5 min). If the screen was left meanwhile, launch is skipped and cancelled runs.
+     *  - PC does not answer within 5 min: cancelled runs and a message shows.
+     *  - No cloud_boot.json (generic install, nothing can wake the PC): launch runs exactly as before 0.10.108.
+     */
+    /** Returns false if another tile tap is already waiting for the cloud PC (this tap is ignored). */
+    public static boolean whenReady(final Activity a, final String host, final Check stillWanted,
+                                 final Runnable launch, final Runnable cancelled) {
+        if (!hasConfig(a) || host == null || host.trim().isEmpty()) { launch.run(); return true; }
+        synchronized (CloudBootClient.class) {
+            if (waiting) { Log.i("CloudBoot", "tile tap ignored: already waiting for the cloud PC"); return false; }
+            waiting = true;
+        }
+        final String h = host.trim();
+        Thread t = new Thread(() -> {
+            try {
+                if (reachable(h, SUNSHINE_PORT, PROBE_TIMEOUT_MS)) {
+                    Log.i("CloudBoot", "tile tap: cloud PC is on, launching now");
+                    ui(a, stillWanted, launch, cancelled);
+                    return;
+                }
+                Log.i("CloudBoot", "tile tap: cloud PC offline, sending wake-up");
+                pingAsync(a);
+                toast(a, STARTING);
+                long start = android.os.SystemClock.elapsedRealtime();
+                while (android.os.SystemClock.elapsedRealtime() - start < WAIT_MAX_MS) {
+                    try { Thread.sleep(POLL_MS); } catch (InterruptedException e) { break; }
+                    if (reachable(h, SUNSHINE_PORT, PROBE_TIMEOUT_MS)) {
+                        Log.i("CloudBoot", "cloud PC answered after " + ((android.os.SystemClock.elapsedRealtime() - start) / 1000) + " s, launching");
+                        // Sunshine's ports can open a moment before a stream can start; give it a few seconds.
+                        try { Thread.sleep(4000); } catch (InterruptedException ignored) { }
+                        toast(a, READY);
+                        ui(a, stillWanted, launch, cancelled);
+                        return;
+                    }
+                }
+                Log.i("CloudBoot", "cloud PC did not answer within 5 min");
+                toast(a, GAVE_UP);
+                ui(a, () -> false, launch, cancelled);
+            } finally {
+                waiting = false;
+            }
+        }, "cloud-ready");
+        t.setDaemon(true);
+        t.start();
+        return true;
+    }
+
+    static void ui(final Activity a, final Check stillWanted, final Runnable launch, final Runnable cancelled) {
+        a.runOnUiThread(() -> {
+            boolean want;
+            try { want = !a.isFinishing() && stillWanted.ok(); } catch (Exception e) { want = false; }
+            try { if (want) launch.run(); else if (cancelled != null) cancelled.run(); }
+            catch (Exception e) { Log.i("CloudBoot", "launch failed: " + e.getClass().getSimpleName()); }
+        });
+    }
 }

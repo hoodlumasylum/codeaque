@@ -334,12 +334,6 @@ public class FZoneActivity extends Activity {
         root.addView(row, rl);
 
         addTopBar(root);
-        // 0.10.108: Start Cloud Gaming button, top-left (the Wi-Fi / Bluetooth / gear bar is top-right).
-        android.widget.TextView cloudBtn = CloudBootClient.makeButton(this);
-        cloudBtn.setTextSize(17);
-        FrameLayout.LayoutParams cbl = new FrameLayout.LayoutParams(-2, dp(46), Gravity.TOP | Gravity.START);
-        cbl.topMargin = dp(8); cbl.leftMargin = dp(12);
-        root.addView(cloudBtn, cbl);
 
         loading = new ImageView(this);
         topFit(loading);
@@ -839,7 +833,6 @@ public class FZoneActivity extends Activity {
 
     private void launch(String app) {
         if (launching) return;
-        CloudBootClient.pingAsync(this);   // 0.10.108: wake the cloud PC if it is off (debounced 60 s)
         launching = true;
         pauseMedia();
         lastState = "launch:" + app;
@@ -1122,7 +1115,14 @@ public class FZoneActivity extends Activity {
     }
 
     // ---------- PC streaming ----------
-    private void stream(String sunshineApp) {
+    private void stream(final String sunshineApp) {
+        // 0.10.109: tapping a tile wakes the cloud PC if it is off and opens Moonlight once it answers;
+        // if the PC is already on, Moonlight opens straight away.
+        CloudBootClient.whenReady(this, prefs.getString(FZone.PREF_HOST, FZone.DEFAULT_HOST),
+                () -> resumed, () -> streamNow(sunshineApp), this::backToPicker);
+    }
+
+    private void streamNow(String sunshineApp) {
         String ml = null;
         for (String p : FZone.MOONLIGHT_PKGS) if (installed(p)) { ml = p; break; }
         if (ml == null) {

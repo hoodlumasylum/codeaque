@@ -65,7 +65,6 @@ public class KidsSplashActivity extends Activity {
     private Overlay overlay;
     private IconBtn muteBtn, wifiBtn, btBtn;
     private android.widget.LinearLayout bar;
-    private android.widget.TextView cloudBtn;
     private boolean resumed;
 
     @Override protected void onCreate(Bundle b) {
@@ -101,10 +100,6 @@ public class KidsSplashActivity extends Activity {
         root.addView(bar, barLp);
         updateMuteChip();
 
-        // 0.10.108: Start Cloud Gaming button, in the sky just above the three hero tiles.
-        cloudBtn = CloudBootClient.makeButton(this);
-        root.addView(cloudBtn, new FrameLayout.LayoutParams(-2, -2));
-
         setContentView(root);
         immersive();
         root.addOnLayoutChangeListener(new RootLayout(this));
@@ -137,18 +132,6 @@ public class KidsSplashActivity extends Activity {
             if (il.width != isz || il.rightMargin != (k < 2 ? gap : 0)) {
                 il.width = isz; il.height = isz; il.rightMargin = k < 2 ? gap : 0;
                 icons[k].setLayoutParams(il);
-            }
-        }
-        if (cloudBtn != null) {
-            float cs = h / DH;
-            cloudBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * cs);
-            int bw = Math.round(330f * cs), bh2 = Math.round(62f * cs);
-            FrameLayout.LayoutParams cl = (FrameLayout.LayoutParams) cloudBtn.getLayoutParams();
-            int left = Math.round(X(HERO_X0 + (3 * HERO_W + 2 * HERO_GAP) / 2f) - bw / 2f);
-            int top = Math.round(Y(206f));
-            if (cl.width != bw || cl.height != bh2 || cl.leftMargin != left || cl.topMargin != top) {
-                cl.width = bw; cl.height = bh2; cl.leftMargin = left; cl.topMargin = top;
-                cloudBtn.setLayoutParams(cl);
             }
         }
         overlay.invalidate();
@@ -244,11 +227,23 @@ public class KidsSplashActivity extends Activity {
     static final String PHOENIX_APP_ID = "345503368";
 
     /** PLAY: Moonlight straight into Sunshine "Neo Cairo GTA V" on Phoenix's airgpu (0.10.107). */
+    private boolean cairoWaiting;
     void launchCairo() {
+        if (cairoWaiting) return;   // 0.10.109: already waiting for the cloud PC
         String ml = null;
         for (String p : FZone.MOONLIGHT_PKGS) try { getPackageManager().getPackageInfo(p, 0); ml = p; break; } catch (Exception ignored) { }
         if (ml == null) { Toast.makeText(this, "Moonlight isn't installed yet.", Toast.LENGTH_LONG).show(); return; }
-        CloudBootClient.pingAsync(this);   // 0.10.108: wake Phoenix's cloud PC if it is off
+        // 0.10.109: the tile wakes Phoenix's cloud PC if it is off and opens Moonlight once it answers;
+        // if the PC is already on, Moonlight opens straight away.
+        cairoWaiting = true;
+        if (!CloudBootClient.whenReady(this, PHOENIX_HOST, () -> resumed, this::startCairoStream, () -> cairoWaiting = false)) cairoWaiting = false;
+    }
+
+    void startCairoStream() {
+        cairoWaiting = false;
+        String ml = null;
+        for (String p : FZone.MOONLIGHT_PKGS) try { getPackageManager().getPackageInfo(p, 0); ml = p; break; } catch (Exception ignored) { }
+        if (ml == null) { Toast.makeText(this, "Moonlight isn't installed yet.", Toast.LENGTH_LONG).show(); return; }
         String app = PHOENIX_APP;
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .setClassName(ml, FZone.MOONLIGHT_TRAMPOLINE)
