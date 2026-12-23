@@ -36,7 +36,7 @@ public final class FZone {
             {"GTA V Story", "GTA Story Mode", "story"},
             {"GTA Online", "GTA Online", "online"},
             {"Cairo", "Cairo", "online"},
-            {"Hoodlum Asylum", "Hoodlum Asylum 18+", "hoodlum"},   // 0.10.94 fifth tile: the 18+ original, asks the 18+ PIN
+            {"Hoodlum Asylum", "Hoodlum Asylum GTA IV", "hoodlum"},   // 0.10.106: airgpu Hoodlum Asylum GTA IV, no PIN
     };
     /** Assets: muted looping picker video (forward then reverse) and its own looping audio (starts 0.7 s in). */
     public static final String PICKER_AUDIO = "fzone/picker-audio.m4a";
@@ -46,7 +46,7 @@ public final class FZone {
         for (String[] p : PICKER) if (p[1].equals(sunshineApp)) return "online".equals(p[2]);
         return false;
     }
-    public static final String DEFAULT_HOST = "DESKTOP-HHDDPSC";
+    public static final String DEFAULT_HOST = "9b6249634f.my.airgpu.com";
 
     public static final String MOONLIGHT_PKG = "com.limelight";
     /** Play Store / GitHub non-root build first, then the GitHub root build. Same trampoline class in both. */
@@ -59,14 +59,15 @@ public final class FZone {
     public static final String EXTRA_UUID = "UUID";
     public static final String EXTRA_APP_ID = "AppId";
     public static final String PREF_UUID = "fzoneUuid";
-    public static final String DEFAULT_UUID = "489457A1-7D2A-A30C-4B90-E487FF3AB209";
+    public static final String DEFAULT_UUID = "03DF014B-8B9E-DF06-2082-19EDF3EA15C3";
     /** Fallback Moonlight/Sunshine app ids (from Moonlight's cached app list for this PC). */
     public static String fallbackAppId(String sunshineApp) {
-        if ("GTA Story Mode".equals(sunshineApp)) return "1738970458";
-        if ("GTA Online".equals(sunshineApp)) return "1299937979";
-        if ("Cairo".equals(sunshineApp)) return "571878672";
-        // 0.10.94: Sunshine id = |CRC32("Hoodlum Asylum 18+" + SHA-256(hoodlum18_boxart.png))| as signed 32-bit.
-        if ("Hoodlum Asylum 18+".equals(sunshineApp)) return "878993293";
+        if ("Hoodlum Asylum GTA IV".equals(sunshineApp)) return "334413783";
+        if ("Hoodlum Asylum 18+".equals(sunshineApp)) return "334413783";
+        if ("GTA Story Mode".equals(sunshineApp)) return "654178026";
+        if ("GTA Online".equals(sunshineApp)) return "654178026";
+        if ("Cairo".equals(sunshineApp)) return "654178026";
+        if ("Desktop".equals(sunshineApp)) return "654178026";
         return null;
     }
 

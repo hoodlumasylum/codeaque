@@ -306,9 +306,8 @@ public class FZoneActivity extends Activity {
             FZoneGlowTile btn = new FZoneGlowTile(this, icons[i], p[0]);
             btn.setContentDescription(p[0]);
             final String app = p[1];
-            if ("Cairo".equals(app)) btn.setOnClickListener(v -> { feedback(v); launch(app); });   // Cairo: kids edition, no PIN
-            // 0.10.94: Hoodlum Asylum 18+ (and the GTA tiles) ask the 18+ PIN
-            else { btn.setAgeBadge(true); btn.setOnClickListener(v -> { feedback(v); askAgePin(app); }); }
+            // 0.10.106: PIN removed on all F-Zone tiles per Code's request
+            btn.setOnClickListener(v -> { feedback(v); launch(app); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
             if (i > 0) lp.leftMargin = dp(14);
             row.addView(btn, lp);
@@ -335,6 +334,12 @@ public class FZoneActivity extends Activity {
         root.addView(row, rl);
 
         addTopBar(root);
+        // 0.10.108: Start Cloud Gaming button, top-left (the Wi-Fi / Bluetooth / gear bar is top-right).
+        android.widget.TextView cloudBtn = CloudBootClient.makeButton(this);
+        cloudBtn.setTextSize(17);
+        FrameLayout.LayoutParams cbl = new FrameLayout.LayoutParams(-2, dp(46), Gravity.TOP | Gravity.START);
+        cbl.topMargin = dp(8); cbl.leftMargin = dp(12);
+        root.addView(cloudBtn, cbl);
 
         loading = new ImageView(this);
         topFit(loading);
@@ -834,6 +839,7 @@ public class FZoneActivity extends Activity {
 
     private void launch(String app) {
         if (launching) return;
+        CloudBootClient.pingAsync(this);   // 0.10.108: wake the cloud PC if it is off (debounced 60 s)
         launching = true;
         pauseMedia();
         lastState = "launch:" + app;
